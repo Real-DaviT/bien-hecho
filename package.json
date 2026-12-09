@@ -1,0 +1,11 @@
+{
+  "name": "bien-hecho",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "¡Bien hecho! — Misión Cumplida y Misión Secreta, juegos cooperativos para jugar con amigos.",
+  "scripts": {
+    "test": "node tests/run-all.mjs",
+    "dev": "npx --yes serve public -l 5173"
+  }
+}

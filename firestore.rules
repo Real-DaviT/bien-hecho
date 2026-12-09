@@ -1,0 +1,57 @@
+rules_version = '2';
+
+// Reglas de seguridad para ¡Bien hecho!
+// Pensadas para jugar entre amigos: cualquiera con sesión (anónima) puede leer una sala si conoce su código,
+// pero las manos e identidades (private) solo las lee su dueño, y solo el anfitrión escribe el estado del juego.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+    function hostOf(code) {
+      return get(/databases/$(database)/documents/rooms/$(code)).data.hostId;
+    }
+    function isHost(code) {
+      return signedIn() && hostOf(code) == request.auth.uid;
+    }
+
+    match /rooms/{code} {
+      allow read: if signedIn();
+      allow create: if signedIn() && request.resource.data.hostId == request.auth.uid;
+      allow update, delete: if signedIn() && resource.data.hostId == request.auth.uid;
+
+      // Quién está en la sala: cada quien escribe lo suyo; el anfitrión gestiona bots y expulsiones.
+      match /members/{uid} {
+        allow read: if signedIn();
+        allow create, update, delete: if signedIn() && (request.auth.uid == uid || isHost(code));
+      }
+
+      // Mano e identidad de cada jugador: la lee solo su dueño; la escribe solo el anfitrión.
+      match /private/{uid} {
+        allow read: if signedIn() && request.auth.uid == uid;
+        allow write: if isHost(code);
+      }
+
+      // Copia completa de la partida para que el anfitrión pueda reanudar si recarga la página.
+      match /secret/{doc} {
+        allow read, write: if isHost(code);
+      }
+
+      // Acción que cada jugador le pide al anfitrión (jugar carta, descartar...).
+      match /inbox/{uid} {
+        allow create, update: if signedIn() && request.auth.uid == uid;
+        allow read, delete: if isHost(code);
+      }
+
+      // Chat en vivo.
+      match /chat/{msg} {
+        allow read: if signedIn();
+        allow create: if signedIn()
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.text is string
+          && request.resource.data.text.size() <= 200;
+      }
+    }
+  }
+}

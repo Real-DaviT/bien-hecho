@@ -1,0 +1,12 @@
+# Sitio estático: no hay paso de compilación. Netlify publica la carpeta "public".
+[build]
+  publish = "public"
+
+# Los archivos del juego se revalidan siempre (así ves los cambios al instante tras cada deploy),
+# pero el navegador solo vuelve a descargarlos si cambiaron.
+[[headers]]
+  for = "/*"
+  [headers.values]
+    Cache-Control = "public, max-age=0, must-revalidate"
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "strict-origin-when-cross-origin"
