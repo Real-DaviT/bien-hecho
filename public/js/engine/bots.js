@@ -71,6 +71,20 @@ export function chooseMS(state, pid, rng = defaultRng) {
   const place = (card, part) => ({ type: 'place', cardId: card.id, part: part.key });
   const discard = (card) => ({ type: 'discard', cardId: card.id });
 
+  // Carta X: a veces bloquea a alguien sospechoso; si no, se descarta.
+  const xCard = hand.find((c) => c.icon === 'x');
+  if (xCard) {
+    const targets = state.order.filter((id) => id !== pid && !state.blocks[id] && state.hands[id].length > 0
+      && !(role === 'saboteur' && state.identities[id] === 'saboteur'));
+    const lastFail = state.log.slice().reverse().find((e) => e.kind === 'reveal' && !e.ok);
+    const suspects = lastFail ? lastFail.by.filter((id) => targets.includes(id)) : [];
+    const chance = role === 'saboteur' ? 0.35 : suspects.length ? 0.55 : 0.2;
+    if (targets.length && rng() < chance) {
+      const pool = role === 'engineer' && suspects.length ? suspects : targets;
+      return { type: 'block', cardId: xCard.id, target: pool[Math.floor(rng() * pool.length)] };
+    }
+  }
+
   // Saboteur: a veces rompe una pieza (de preferencia cuando está a punto de revelarse).
   if (role === 'saboteur') {
     const almost = open.some((p) => p.size - p.cards.length === 1);
@@ -78,7 +92,7 @@ export function chooseMS(state, pid, rng = defaultRng) {
       const target =
         open.find((p) => p.size - p.cards.length === 1 && rng() < 0.8) || open[Math.floor(rng() * open.length)];
       const info = partInfo(target, pid, true);
-      const bad = hand.find((c) => c.icon === 'x') || hand.find((c) => c.icon !== 'x' && info.remain[c.icon] === 0);
+      const bad = hand.find((c) => c.icon !== 'x' && info.remain[c.icon] === 0);
       if (bad) return place(bad, target);
     }
   }
@@ -111,7 +125,8 @@ export function chooseMS(state, pid, rng = defaultRng) {
 
   // 2) Si una pieza ya está echada a perder, rellenarla con basura para que se reinicie.
   const doomedPart = open.find((p) => infos.get(p).doomed);
-  if (doomedPart && junk.length) return place(junk[0], doomedPart);
+  const placeJunk = junk.filter((c) => c.icon !== 'x');
+  if (doomedPart && placeJunk.length) return place(placeJunk[0], doomedPart);
 
   // 3) Descartar: primero X o sobrantes, si no lo menos necesario.
   if (junk.length) return discard(junk[0]);

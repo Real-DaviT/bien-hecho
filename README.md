@@ -141,3 +141,11 @@ Estas son interpretaciones mías de las reglas; cámbialas en `missions.js` / `m
 | "Esa sala no existe o ya se cerró" | Código mal escrito, o el anfitrión salió de la sala. |
 | La partida no avanza tras jugar un invitado | El anfitrión cerró o suspendió su pestaña (en celular, al bloquear la pantalla). Debe volver a abrir el juego. |
 | Se ve la letra normal en vez de la del diseño | Las tipografías vienen de Google Fonts; sin internet se usan las del sistema. |
+
+
+## Cambios recientes
+- **Carta X (Misión Secreta):** no va al robot. En tu turno se la pones a otro jugador: pierde su siguiente turno y luego la X se descarta.
+- **Misiones "dos cartas ... adyacentes":** exactamente dos de ese color y juntas (3 o 4 juntas no valen).
+- **Misiones auto-cumplidas:** si una misión entra ya cumplida con la mesa, se resuelve sola; varias pueden cumplirse con la misma jugada.
+- **Historial** de misiones cumplidas: botón 📜 en Misión Cumplida.
+- **Velocidad online:** Firestore con detección automática de long-polling, conexión precalentada, crear/unirse en paralelo, solo se reescriben las manos que cambian, copia de respaldo aparte, bots más rápidos. En el menú (☰) se ve la latencia.

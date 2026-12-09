@@ -8,7 +8,7 @@
 //
 // Decisiones de interpretación (ajustables aquí):
 //   - "suman el doble / igual que": ambos colores deben estar presentes (si no, 0 = 0 se cumpliría solo).
-//   - "Hay tres cartas X": exactamente tres.
+//   - "Hay tres cartas X": exactamente tres. "Hay dos cartas X adyacentes": exactamente dos y juntas.
 //   - Escalera de tres: tres cartas vecinas con números consecutivos, ascendente o descendente.
 //   - Escalera de cuatro: los cuatro números son consecutivos en cualquier orden.
 
@@ -109,8 +109,9 @@ export function evalMission(m, tops) {
     case 'count':
       return cnt(m.color) === m.value;
     case 'adj': {
+      // Exactamente dos cartas de ese color en la mesa, y están juntas (no vale 3 ni 4).
       const p = at(m.color);
-      return p.some((i) => p.includes(i + 1));
+      return p.length === 2 && p[1] - p[0] === 1;
     }
     case 'nonAdj': {
       const p = at(m.color);

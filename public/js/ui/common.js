@@ -11,11 +11,16 @@ export function topbarHtml({ title, sub, code }) {
   </div>`;
 }
 
-export function playersHtml(pub, meId) {
+// opts.blockable = ids de jugadores a los que se puede poner la X (Misión Secreta).
+export function playersHtml(pub, meId, opts = {}) {
+  const blockable = opts.blockable || [];
   return `<div class="players">${pub.players.map((p) => {
     const av = p.bot ? mascot({ mood: 'happy' }) : esc((p.name || '?').slice(0, 1).toUpperCase());
-    return `<div class="pchip ${p.id === pub.turnPid ? 'turn' : ''} ${p.id === meId ? 'me' : ''}" data-pid="${esc(p.id)}" style="--av:${playerColor(pub.order, p.id)}">
-      <span class="av">${av}</span>${esc(p.name)}<span class="n" title="Cartas en la mano">${pub.handCounts[p.id]}</span></div>`;
+    const isBlocked = !!(pub.blocked && pub.blocked[p.id]);
+    const can = blockable.includes(p.id);
+    const cls = ['pchip', p.id === pub.turnPid ? 'turn' : '', p.id === meId ? 'me' : '', isBlocked ? 'blocked' : '', can ? 'can-block' : ''].join(' ');
+    return `<div class="${cls}" data-pid="${esc(p.id)}" style="--av:${playerColor(pub.order, p.id)}" ${isBlocked ? 'title="Bloqueado: perderá su próximo turno"' : ''}>
+      <span class="av">${av}</span>${esc(p.name)}<span class="n" title="Cartas en la mano">${pub.handCounts[p.id]}</span>${isBlocked ? '<span class="xmark" aria-label="Bloqueado">✖</span>' : ''}</div>`;
   }).join('')}</div>`;
 }
 

@@ -22,6 +22,12 @@ function actionMS(s) {
   const { pub, priv } = s.state;
   const card = priv.hand[0];
   const open = pub.parts.filter((p) => !p.built && p.placed < p.size);
+  if (card.icon === 'x') {
+    // La X no va al robot: bloquear a otro jugador (si se puede) o descartarla.
+    const target = pub.order.find((id) => id !== s.state.me.id && !(pub.blocked && pub.blocked[id]) && pub.handCounts[id] > 0);
+    if (target && Math.random() < 0.5) return { type: 'block', cardId: card.id, target };
+    return { type: 'discard', cardId: card.id };
+  }
   if (open.length && Math.random() < 0.7) return { type: 'place', cardId: card.id, part: open[Math.floor(Math.random() * open.length)].key };
   return { type: 'discard', cardId: card.id };
 }

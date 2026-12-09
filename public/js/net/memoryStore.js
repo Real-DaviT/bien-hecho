@@ -83,11 +83,21 @@ export class MemoryStore {
   }
 
   // Escritura atómica del anfitrión: sala + privados + secreto.
-  async writeState(code, { room, privates, secret }) {
-    if (room) await this.updateRoom(code, room);
+  async writeState(code, { room, privates }) {
+    // Primero las manos y luego la sala: así una sala nueva nunca llega antes que su mano privada.
     for (const [uid, data] of Object.entries(privates || {})) this.db._set(`rooms/${code}/private/${uid}`, data);
-    if (secret) this.db._set(`rooms/${code}/secret/host`, { json: JSON.stringify(secret) });
+    if (room) await this.updateRoom(code, room);
   }
+  async writeSecret(code, secret) {
+    this.db._set(`rooms/${code}/secret/host`, { json: JSON.stringify(secret) });
+  }
+  async countMembers(code) {
+    const prefix = `rooms/${code}/members/`;
+    let n = 0;
+    for (const k of this.db.docs.keys()) if (k.startsWith(prefix)) n++;
+    return n;
+  }
+  async warm() {}
   async getSecret(code) {
     const d = this.db._get(`rooms/${code}/secret/host`);
     return d ? JSON.parse(d.json) : null;

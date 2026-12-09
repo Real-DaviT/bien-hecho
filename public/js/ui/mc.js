@@ -2,7 +2,7 @@
 
 import { DIFFICULTIES } from '../data/constants.js';
 import { MISSION_BY_ID } from '../data/missions.js';
-import { esc, mascot, missionBack, missionCard, numberCard } from './art.js';
+import { esc, highlight, mascot, missionBack, missionCard, numberCard } from './art.js';
 import { endActionsHtml, nameOfFactory, playersHtml, topbarHtml } from './common.js';
 import { confetti, flyFrom, ghostOut, haptic, overlay, toast } from './fx.js';
 import { sfx } from './sfx.js';
@@ -30,6 +30,36 @@ export class MCView {
     this.dragging = false;
     if (this.endOverlay) this.endOverlay.close();
     this.endOverlay = null;
+    this.closeHistory();
+  }
+
+  // ---- historial de misiones cumplidas (se mantiene al día mientras está abierto)
+  historyHtml(pub) {
+    const nameOf = nameOfFactory(pub);
+    const hist = (pub.history || []).slice().reverse();
+    if (!hist.length) return '<p class="muted" style="text-align:center">Todavía no han cumplido ninguna misión.</p>';
+    return `<ol class="hist-list">${hist.map((h) => {
+      const m = MISSION_BY_ID[h.mission];
+      const who = h.pid ? esc(nameOf(h.pid)) : 'Mesa inicial';
+      return `<li><span class="hn">${h.n}</span><span class="ht">${m ? highlight(m.text) : '—'}</span><span class="hw">${who}${h.chain ? ' · entró ya cumplida' : ''}</span></li>`;
+    }).join('')}</ol>`;
+  }
+
+  openHistory() {
+    this.closeHistory();
+    const pub = this.state && this.state.pub;
+    if (!pub) return;
+    this.histOverlay = overlay(`<div class="modal hist-modal">
+        <h2>Misiones cumplidas <small id="hist-count">${pub.done}/${pub.total}</small></h2>
+        <div class="hist-body">${this.historyHtml(pub)}</div>
+        <div class="actions"><button class="btn navy" id="hist-close">Cerrar</button></div>
+      </div>`, { closeOnClick: true });
+    this.histOverlay.el.querySelector('#hist-close').onclick = () => this.closeHistory();
+  }
+
+  closeHistory() {
+    if (this.histOverlay) this.histOverlay.close();
+    this.histOverlay = null;
   }
 
   refresh() {
@@ -62,9 +92,8 @@ export class MCView {
     if (newLog.length) this.busy = false;
 
     // Animaciones que necesitan el DOM ANTERIOR: misiones que salen.
-    for (const e of newLog) {
-      if (e.kind === 'mission') ghostOut(this.root.querySelector(`.mslot[data-slot="${e.slot}"] .mcard`));
-    }
+    const outSlots = new Set(newLog.filter((e) => e.kind === 'mission').map((e) => e.slot));
+    for (const slot of outSlots) ghostOut(this.root.querySelector(`.mslot[data-slot="${slot}"] .mcard`));
 
     const myTurn = pub.status === 'playing' && pub.turnPid === me;
     const hand = priv.hand;
@@ -112,7 +141,7 @@ export class MCView {
         ${topbarHtml({ title: 'Misión Cumplida', sub: diff, code: state.code })}
         <div class="stats">
           <div class="progress" title="Misiones cumplidas"><i style="width:${pct}%"></i></div>
-          <span class="chipbox">✔ ${pub.done}/${pub.total}</span>
+          <button class="chipbox hist-btn" id="hist-btn" title="Ver misiones cumplidas">📜 ${pub.done}/${pub.total}</button>
           <span class="chipbox ${pub.deckCount <= 8 ? 'low' : ''}" ${pub.deckCount <= 8 ? 'style="background:#ffe1e4"' : ''}>🂠 Mazo ${pub.deckCount}</span>
         </div>
         ${playersHtml(pub, me)}
@@ -149,11 +178,18 @@ export class MCView {
       sfx.play('play');
     }
     this.flyRect = null;
-    if (newLog.some((e) => e.kind === 'mission')) {
+    const doneNow = newLog.filter((e) => e.kind === 'mission');
+    if (doneNow.length) {
       sfx.play('mission');
       haptic([30, 40, 60]);
-      confetti(36);
-      toast('¡Misión cumplida!', 'good');
+      confetti(Math.min(36 + doneNow.length * 14, 90));
+      toast(doneNow.length > 1 ? `¡${doneNow.length} misiones cumplidas a la vez!` : '¡Misión cumplida!', 'good');
+    }
+    if (this.histOverlay) {
+      const body = this.histOverlay.el.querySelector('.hist-body');
+      const cnt = this.histOverlay.el.querySelector('#hist-count');
+      if (body) body.innerHTML = this.historyHtml(pub);
+      if (cnt) cnt.textContent = `${pub.done}/${pub.total}`;
     }
     if (newLog.some((e) => e.kind === 'draw' && e.pid === me)) sfx.play('draw');
     if (myTurn && !this.wasMyTurn && !first) { sfx.play('turn'); haptic(30); }
@@ -172,6 +208,8 @@ export class MCView {
     if (chip) chip.onclick = () => this.ctx.copyCode();
     const cancel = $('#cancel');
     if (cancel) cancel.onclick = () => { this.sel = null; this.refresh(); };
+    const hb = $('#hist-btn');
+    if (hb) hb.onclick = () => this.openHistory();
 
     this.root.querySelectorAll('.pile').forEach((el) => (el.onclick = (e) => {
       if (e.target.closest('[data-ping-pile]')) return;
@@ -269,8 +307,9 @@ export class MCView {
       this.refresh();
       return;
     }
+    if (res.pending && el) el.classList.add('sending'); // invitado: la jugada viaja por la red
     clearTimeout(this.busyTimer);
-    this.busyTimer = setTimeout(() => { this.busy = false; }, 5000);
+    this.busyTimer = setTimeout(() => { this.busy = false; this.refresh(); }, 5000);
   }
 
   showEnd() {
@@ -298,6 +337,7 @@ export class MCView {
 
   destroy() {
     if (this.endOverlay) this.endOverlay.close();
+    this.closeHistory();
     clearTimeout(this.busyTimer);
   }
 }

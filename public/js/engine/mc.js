@@ -71,11 +71,13 @@ export function createMC({ players, difficulty = 'normal' }, rng) {
     missionDeck: ids.slice(4),
     done: 0,
     total,
+    history: [],
     endInfo: null,
     seq: 0,
     log: [],
   };
   pushLog(state, { kind: 'start' });
+  resolveMissions(state, null); // misiones que ya nacen cumplidas con los 4 montones iniciales
   checkStuck(state);
   return state;
 }
@@ -87,6 +89,28 @@ function checkStuck(state) {
     state.status = 'lost';
     state.endInfo = { result: 'lost', reason: 'stuck', pid };
     pushLog(state, { kind: 'end', result: 'lost', reason: 'stuck', pid });
+  }
+}
+
+// Completa TODAS las misiones visibles que ya se cumplen con la mesa actual.
+// Al reponer una misión nueva, se vuelve a comprobar (puede entrar ya cumplida) hasta que no quede ninguna.
+function resolveMissions(state, pid) {
+  let guard = 0;
+  while (guard++ < 100) {
+    const tops = state.piles.map(topOf);
+    const slots = [];
+    state.missions.forEach((mid, slot) => {
+      if (mid != null && evalMission(MISSION_BY_ID[mid], tops)) slots.push(slot);
+    });
+    if (!slots.length) break;
+    const chain = guard > 1;
+    for (const slot of slots) {
+      const mid = state.missions[slot];
+      state.done += 1;
+      state.history.push({ mission: mid, pid, n: state.done, chain });
+      state.missions[slot] = state.missionDeck.length ? state.missionDeck.shift() : null;
+      pushLog(state, { kind: 'mission', pid, slot, mission: mid, done: state.done, next: state.missions[slot], chain });
+    }
   }
 }
 
@@ -109,18 +133,8 @@ export function applyMC(state, pid, action) {
   pile.cards.push(card);
   pushLog(state, { kind: 'play', pid, card, pile: action.pile });
 
-  // ¿Se cumple alguna misión visible con el estado actual de los montones?
-  const tops = state.piles.map(topOf);
-  const completed = [];
-  state.missions.forEach((mid, slot) => {
-    if (mid != null && evalMission(MISSION_BY_ID[mid], tops)) completed.push(slot);
-  });
-  for (const slot of completed) {
-    const mid = state.missions[slot];
-    state.done += 1;
-    state.missions[slot] = state.missionDeck.length ? state.missionDeck.shift() : null;
-    pushLog(state, { kind: 'mission', pid, slot, mission: mid, done: state.done, next: state.missions[slot] });
-  }
+  // Todas las misiones que se cumplan (varias a la vez, y las que entren ya cumplidas).
+  resolveMissions(state, pid);
 
   if (state.done >= state.total) {
     state.status = 'won';
@@ -155,6 +169,7 @@ export function publicMC(state) {
     turnPid: state.status === 'playing' ? state.order[state.turn] : null,
     piles: state.piles.map((p) => ({ count: p.cards.length, cards: p.cards.slice(-3) })),
     missions: state.missions,
+    history: state.history,
     done: state.done,
     total: state.total,
     missionsLeft: state.missionDeck.length,
@@ -162,7 +177,7 @@ export function publicMC(state) {
     handCounts: Object.fromEntries(state.order.map((id) => [id, state.hands[id].length])),
     endInfo: state.endInfo,
     seq: state.seq,
-    log: state.log.slice(-30),
+    log: state.log.slice(-12),
   };
 }
 

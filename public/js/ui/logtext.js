@@ -9,7 +9,11 @@ export function describe(entry, nameOf) {
     case 'play':
       return { text: `${n(entry.pid)} jugó ${entry.card.n} ${COLOR_ES[entry.card.c]} en el montón ${entry.pile + 1}` };
     case 'mission':
-      return { text: `¡Misión cumplida! (${entry.done})`, cls: 'good' };
+      return { text: `¡Misión cumplida! (${entry.done})${entry.chain ? ' · entró ya cumplida' : ''}`, cls: 'good' };
+    case 'block':
+      return { text: `${n(entry.pid)} bloqueó a ${n(entry.target)} con una X`, cls: 'bad' };
+    case 'skip':
+      return { text: `${n(entry.pid)} pierde su turno (bloqueado por ${n(entry.by)})`, cls: 'bad' };
     case 'place':
       return { text: `${n(entry.pid)} puso una carta en ${PART_NAMES[entry.part]} (${entry.placed}/${entry.size})` };
     case 'discard':
@@ -23,7 +27,7 @@ export function describe(entry, nameOf) {
   }
 }
 
-export const PLAYER_COLORS = ['#12a5e3', '#f7a21b', '#e8283a', '#14a878', '#8b5cf6', '#ec4899', '#0ea5a5', '#f97316', '#64748b', '#a3a817'];
+export const PLAYER_COLORS = ['#12a5e3', '#f47a1f', '#e8283a', '#14a878', '#8b5cf6', '#ec4899', '#0ea5a5', '#7c5cff', '#64748b', '#a3a817'];
 
 export function playerColor(order, pid) {
   const i = order.indexOf(pid);

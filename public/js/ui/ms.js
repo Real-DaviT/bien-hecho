@@ -10,6 +10,8 @@ import { describe, playerColor } from './logtext.js';
 import { sfx } from './sfx.js';
 
 const isOpen = (p) => !p.built && p.placed < p.size;
+// Jugadores a los que se puede poner una X: otros, sin bloqueo previo y con cartas.
+const blockableIds = (pub, me) => pub.order.filter((id) => id !== me && !(pub.blocked && pub.blocked[id]) && pub.handCounts[id] > 0);
 
 export class MSView {
   constructor(root, session, ctx) {
@@ -65,6 +67,10 @@ export class MSView {
     const hand = priv.hand;
     if (this.sel && !hand.some((c) => c.id === this.sel)) this.sel = null;
     if (!myTurn) this.sel = null;
+    const selCard = hand.find((c) => c.id === this.sel);
+    const selIsX = !!selCard && selCard.icon === 'x';
+    const blockable = myTurn && selIsX ? blockableIds(pub, me) : [];
+    const meBlocked = !!(pub.blocked && pub.blocked[me]);
     const chatOn = !!(this.ctx.chat && this.ctx.chat.enabled && this.ctx.chat.available);
     const now = Date.now();
     const built = pub.parts.filter((p) => p.built).length;
@@ -82,7 +88,7 @@ export class MSView {
         const nm = nameOf(who);
         return `<span class="tchip on" style="--who:${playerColor(pub.order, who)}" title="${esc(nm)}"><i>${esc(nm.slice(0, 1).toUpperCase())}</i></span>`;
       }).join('');
-      const canDrop = myTurn && this.sel && isOpen(p);
+      const canDrop = myTurn && this.sel && !selIsX && isOpen(p);
       const ping = this.pings[key] && this.pings[key].until > now ? this.pings[key] : null;
       const cls = ['part', p.built ? 'built' : 'ghost', canDrop ? 'can-drop' : '', ping ? 'pinged' : '', this.flash[key] || ''].join(' ');
       return `<div class="${cls}" data-part="${key}" ${ping ? `data-ping="📣 ${esc(ping.who)}: ${esc(ping.text)}"` : ''}>
@@ -110,9 +116,13 @@ export class MSView {
 
     let hint = '';
     if (pub.status === 'playing') {
+      const selHint = selIsX
+        ? (blockable.length ? 'Toca a un jugador para bloquearle el turno, o descarta la X' : 'Nadie puede ser bloqueado ahora: descarta la X')
+        : 'Toca una pieza resaltada para poner la carta, o descártala';
       hint = myTurn
-        ? `<span class="pill go">${this.sel ? 'Toca una pieza resaltada para poner la carta, o descártala' : '¡Es tu turno! Elige una carta'}</span>`
+        ? `<span class="pill go">${this.sel ? selHint : '¡Es tu turno! Elige una carta'}</span>`
         : `<span class="pill">Turno de ${esc(nameOf(pub.turnPid))}${pub.players.find((p) => p.id === pub.turnPid && p.bot) ? ' (bot pensando…)' : '…'}</span>`;
+      if (meBlocked) hint += '<span class="pill bad">✖ Estás bloqueado: perderás tu próximo turno</span>';
     }
 
     this.root.innerHTML = `
@@ -123,7 +133,7 @@ export class MSView {
           <span class="chipbox">🂠 Mazo ${pub.deckCount}</span>
           <span class="chipbox">🕵️ ${sab} saboteador${sab > 1 ? 'es' : ''}</span>
         </div>
-        ${playersHtml(pub, me)}
+        ${playersHtml(pub, me, { blockable })}
         <div class="hint-bar">${hint}</div>
         <div class="ms-layout">
           <div class="robot">${parts}</div>
@@ -156,6 +166,12 @@ export class MSView {
     for (const e of newLog) {
       if (e.kind === 'place') sfx.play('play');
       if (e.kind === 'discard') sfx.play('tap');
+      if (e.kind === 'block') {
+        sfx.play('error');
+        haptic(60);
+        toast(e.target === me ? `✖ ${this.nameOf(e.pid)} te bloqueó: perderás tu próximo turno` : `✖ ${this.nameOf(e.pid)} bloqueó a ${this.nameOf(e.target)}`, 'bad');
+      }
+      if (e.kind === 'skip') toast(e.pid === me ? '✖ Pierdes este turno (bloqueado)' : `✖ ${this.nameOf(e.pid)} pierde su turno`, 'bad');
       if (e.kind === 'reveal') this.queue = this.queue.then(() => this.showReveal(e));
     }
     if (newLog.some((e) => e.kind === 'draw' && e.pid === me)) sfx.play('draw');
@@ -190,7 +206,13 @@ export class MSView {
       if (e.target.closest('[data-ping-part]')) return;
       if (!this.sel) return;
       if (el.classList.contains('can-drop')) this.act({ type: 'place', cardId: this.sel, part: el.dataset.part });
-      else { toast('Esa pieza ya está construida o llena', 'bad'); sfx.play('error'); }
+      else {
+        toast(this.isXSelected() ? 'La X no va al robot: tócala sobre un jugador para bloquearlo' : 'Esa pieza ya está construida o llena', 'bad');
+        sfx.play('error');
+      }
+    }));
+    this.root.querySelectorAll('.pchip.can-block').forEach((el) => (el.onclick = () => {
+      if (this.sel) this.act({ type: 'block', cardId: this.sel, target: el.dataset.pid });
     }));
     this.root.querySelectorAll('[data-ping-part]').forEach((b) => (b.onclick = (e) => { e.stopPropagation(); this.openPingMenu(b, b.dataset.pingPart); }));
     this.root.querySelectorAll('.hand .icard').forEach((el) => el.addEventListener('pointerdown', (e) => this.onDown(e, el, pub)));
@@ -209,6 +231,11 @@ export class MSView {
     setTimeout(() => document.addEventListener('pointerdown', function off(ev) { if (!pop.contains(ev.target)) { pop.remove(); document.removeEventListener('pointerdown', off); } }), 0);
   }
 
+  isXSelected() {
+    const c = this.state.priv.hand.find((x) => x.id === this.sel);
+    return !!c && c.icon === 'x';
+  }
+
   canAct() {
     const { pub, me } = { pub: this.state.pub, me: this.state.me.id };
     return pub.status === 'playing' && pub.turnPid === me && !this.busy;
@@ -218,6 +245,8 @@ export class MSView {
     for (const n of document.elementsFromPoint(x, y)) {
       if (!n.classList) continue;
       if (n.id === 'discard') return { kind: 'discard' };
+      const chip = n.closest && n.closest('.pchip.can-block');
+      if (chip) return { kind: 'block', pid: chip.dataset.pid };
       const part = n.closest && n.closest('.part');
       if (part && part.classList.contains('can-drop')) return { kind: 'part', key: part.dataset.part };
     }
@@ -248,7 +277,15 @@ export class MSView {
         ghost.style.width = el.offsetWidth + 'px';
         document.body.appendChild(ghost);
         el.classList.add('dragging');
-        pub.parts.filter(isOpen).forEach((p) => this.root.querySelector(`.part[data-part="${p.key}"]`).classList.add('can-drop'));
+        const isX = el.dataset.icon === 'x' || (this.state.priv.hand.find((c) => c.id === id) || {}).icon === 'x';
+        if (isX) {
+          blockableIds(pub, this.state.me.id).forEach((pid) => {
+            const chip = this.root.querySelector(`.pchip[data-pid="${CSS.escape(pid)}"]`);
+            if (chip) chip.classList.add('can-block');
+          });
+        } else {
+          pub.parts.filter(isOpen).forEach((p) => this.root.querySelector(`.part[data-part="${p.key}"]`).classList.add('can-drop'));
+        }
         this.sel = id;
         if (!this.root.querySelector('#discard')) {
           const bar = this.root.querySelector('.hand-actions');
@@ -260,6 +297,7 @@ export class MSView {
         ghost.style.top = ev.clientY + 'px';
         const t = this.targetAt(ev.clientX, ev.clientY);
         this.root.querySelectorAll('.part').forEach((p) => p.classList.toggle('drop-hover', !!t && t.kind === 'part' && p.dataset.part === t.key));
+        this.root.querySelectorAll('.pchip').forEach((p) => p.classList.toggle('drop-hover', !!t && t.kind === 'block' && p.dataset.pid === t.pid));
         const d = this.root.querySelector('#discard');
         if (d) d.classList.toggle('hover', !!t && t.kind === 'discard');
       }
@@ -273,8 +311,13 @@ export class MSView {
         if (ghost) ghost.remove();
         this.dragging = false;
         if (t && t.kind === 'part') this.act({ type: 'place', cardId: id, part: t.key });
+        else if (t && t.kind === 'block') this.act({ type: 'block', cardId: id, target: t.pid });
         else if (t && t.kind === 'discard') this.act({ type: 'discard', cardId: id });
-        else { this.sel = null; sfx.play('error'); this.refresh(); }
+        else {
+          const dropped = ev.type === 'pointercancel' ? null : document.elementsFromPoint(ev.clientX, ev.clientY).find((n) => n.classList && n.closest && n.closest('.part'));
+          if (dropped && this.isXSelected()) toast('La X no va al robot: suéltala sobre un jugador para bloquearlo', 'bad');
+          this.sel = null; sfx.play('error'); this.refresh();
+        }
       } else {
         sfx.play('tap');
         this.sel = this.sel === id ? null : id;
@@ -298,8 +341,13 @@ export class MSView {
       this.refresh();
       return;
     }
+    // Invitado: la jugada viaja por la red. Mostramos la carta "enviando…" hasta que llegue la respuesta.
+    if (res.pending && action.cardId) {
+      const card = this.root.querySelector(`.hand .icard[data-id="${CSS.escape(action.cardId)}"]`);
+      if (card) card.classList.add('sending');
+    }
     clearTimeout(this.busyTimer);
-    this.busyTimer = setTimeout(() => { this.busy = false; }, 5000);
+    this.busyTimer = setTimeout(() => { this.busy = false; this.refresh(); }, 5000);
   }
 
   // ---- revelación animada de una pieza completa

@@ -4,6 +4,8 @@
 //  - Cada jugador recibe una identidad secreta y 3 cartas de icono.
 //  - En su turno: PONER una carta boca abajo en una pieza del robot, o DESCARTAR una carta boca arriba.
 //    Después roba hasta tener 3 (si queda mazo).
+//  - La carta X NO se coloca en el robot: se usa como tercera acción, BLOQUEAR a otro jugador. Ese jugador
+//    pierde su próximo turno y, al pasar, la X se descarta.
 //  - Cuando una pieza llena todos sus huecos, las cartas se barajan y se revelan.
 //    Si coinciden exactamente con lo que pide la pieza, queda construida (se mantiene en el tablero,
 //    ya sin transparencia). Si no, las cartas se descartan y la pieza se vacía para intentarlo de nuevo.
@@ -56,6 +58,7 @@ export function createMS({ players, settings = {} }, rng) {
     deck,
     discard: [],
     parts: robotFor(n).map((p) => ({ ...p, cards: [], built: false, icons: null, fails: 0 })),
+    blocks: {},
     endInfo: null,
     seq: 0,
     log: [],
@@ -68,12 +71,21 @@ const err = (error) => ({ ok: false, error });
 
 function nextTurn(state) {
   const n = state.order.length;
-  for (let k = 1; k <= n; k++) {
-    const idx = (state.turn + k) % n;
-    if (state.hands[state.order[idx]].length > 0) {
-      state.turn = idx;
-      return true;
+  let idx = state.turn;
+  for (let k = 0; k < n * 2; k++) {
+    idx = (idx + 1) % n;
+    const pid = state.order[idx];
+    if (state.hands[pid].length === 0) continue;
+    const block = state.blocks[pid];
+    if (block) {
+      // Jugador bloqueado: pierde el turno y la X se descarta.
+      delete state.blocks[pid];
+      state.discard.push(block.card);
+      pushLog(state, { kind: 'skip', pid, by: block.by });
+      continue;
     }
+    state.turn = idx;
+    return true;
   }
   return false;
 }
@@ -87,7 +99,7 @@ function endGame(state, winner, reason) {
 export function applyMS(state, pid, action, rng) {
   if (state.status !== 'playing') return err('La partida ya terminó');
   if (state.order[state.turn] !== pid) return err('No es tu turno');
-  if (!action || (action.type !== 'place' && action.type !== 'discard')) return err('Acción desconocida');
+  if (!action || !['place', 'discard', 'block'].includes(action.type)) return err('Acción desconocida');
 
   const hand = state.hands[pid];
   const ci = hand.findIndex((c) => c.id === action.cardId);
@@ -98,7 +110,17 @@ export function applyMS(state, pid, action, rng) {
     hand.splice(ci, 1);
     state.discard.push(card);
     pushLog(state, { kind: 'discard', pid, icon: card.icon });
+  } else if (action.type === 'block') {
+    if (card.icon !== 'x') return err('Solo la carta X sirve para bloquear');
+    const target = action.target;
+    if (!state.order.includes(target) || target === pid) return err('Elige a otro jugador');
+    if (state.blocks[target]) return err('Ese jugador ya está bloqueado');
+    if (state.hands[target].length === 0) return err('Ese jugador no tiene cartas');
+    hand.splice(ci, 1);
+    state.blocks[target] = { by: pid, card };
+    pushLog(state, { kind: 'block', pid, target });
   } else {
+    if (card.icon === 'x') return err('La X no se coloca en el robot: úsala para bloquear a un jugador');
     const part = state.parts.find((p) => p.key === action.part);
     if (!part) return err('Pieza no válida');
     if (part.built) return err('Esa pieza ya está construida');
@@ -166,11 +188,12 @@ export function publicMS(state) {
     })),
     deckCount: state.deck.length,
     discard: state.discard.map((c) => c.icon),
+    blocked: Object.fromEntries(Object.entries(state.blocks).map(([p, b]) => [p, b.by])),
     handCounts: Object.fromEntries(state.order.map((id) => [id, state.hands[id].length])),
     endInfo: state.endInfo,
     final: ended ? { identities: state.identities } : null,
     seq: state.seq,
-    log: state.log.slice(-30),
+    log: state.log.slice(-12),
   };
 }
 

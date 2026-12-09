@@ -121,7 +121,7 @@ function chipsFor(m) {
 const WORD_CLASS = [
   [/^naranjas?$/i, 'orange'], [/^roj[oa]s?$/i, 'red'], [/^azul(es)?$/i, 'blue'], [/^verdes?$/i, 'green'],
 ];
-function highlight(text) {
+export function highlight(text) {
   return esc(text).replace(/\b(naranjas?|roj[oa]s?|azul(?:es)?|verdes?)\b/gi, (w) => {
     const k = WORD_CLASS.find(([re]) => re.test(w))[1];
     return `<span class="w w-${k}">${w}</span>`;

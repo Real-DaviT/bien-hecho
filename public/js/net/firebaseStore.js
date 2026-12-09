@@ -19,13 +19,15 @@ export async function createFirebaseStore(config) {
   const [{ initializeApp }, authMod, fs] = await Promise.all([import(APP), import(AUTH), import(FS)]);
   const { getAuth, signInAnonymously, onAuthStateChanged } = authMod;
   const {
-    getFirestore, doc, getDoc, setDoc, updateDoc, onSnapshot, collection, addDoc, deleteDoc,
-    query, orderBy, limit, writeBatch, Timestamp,
+    initializeFirestore, doc, getDoc, setDoc, updateDoc, onSnapshot, collection, addDoc, deleteDoc,
+    getDocs, query, orderBy, limit, writeBatch, Timestamp,
   } = fs;
 
   const app = initializeApp(config);
   const auth = getAuth(app);
-  const db = getFirestore(app);
+  // Detecta solo si la red (wifi de casa, datos móviles, antivirus, proxy) bloquea la conexión rápida
+  // y cambia a "long polling". Sin esto, esas redes pueden tardar muchos segundos en cada actualización.
+  const db = initializeFirestore(app, { experimentalAutoDetectLongPolling: true, ignoreUndefinedProperties: true });
 
   if (auth.authStateReady) await auth.authStateReady();
   else await new Promise((res) => { const off = onAuthStateChanged(auth, () => { off(); res(); }); });
@@ -64,14 +66,27 @@ export async function createFirebaseStore(config) {
       return onSnapshot(collection(db, 'rooms', code, 'members'), (s) => cb(s.docs.map((d) => ({ id: d.id, ...d.data() }))));
     },
 
-    async writeState(code, { room, privates, secret }) {
+    // Lo que ven los jugadores: sala + manos que cambiaron, en una sola escritura atómica.
+    async writeState(code, { room, privates }) {
       const batch = writeBatch(db);
       if (room) batch.update(roomRef(code), clean(room));
       for (const [id, data] of Object.entries(privates || {})) {
         batch.set(doc(db, 'rooms', code, 'private', id), { ...clean(data), ...expire() });
       }
-      if (secret) batch.set(doc(db, 'rooms', code, 'secret', 'host'), { json: JSON.stringify(secret), ...expire() });
       await batch.commit();
+    },
+    // Copia completa para que el anfitrión pueda reanudar. Va aparte para no retrasar la jugada.
+    async writeSecret(code, secret) {
+      await setDoc(doc(db, 'rooms', code, 'secret', 'host'), { json: JSON.stringify(secret), ...expire() });
+    },
+    // Cuántos miembros hay ahora (lectura única, sin abrir un listener).
+    async countMembers(code) {
+      const s = await getDocs(collection(db, 'rooms', code, 'members'));
+      return s.size;
+    },
+    // Abre la conexión y despierta la red antes de que el jugador pulse nada.
+    async warm() {
+      try { await getDoc(doc(db, 'rooms', '_warm')); } catch (e) { /* da igual: solo calienta */ }
     },
     async getSecret(code) {
       const s = await getDoc(doc(db, 'rooms', code, 'secret', 'host'));

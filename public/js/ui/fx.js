@@ -23,7 +23,7 @@ export function haptic(ms = 18) {
   try { if (navigator.vibrate) navigator.vibrate(ms); } catch (e) { /* noop */ }
 }
 
-const CONFETTI_COLORS = ['#12a5e3', '#f7a21b', '#e8283a', '#14a878', '#ffffff', '#ffd54a'];
+const CONFETTI_COLORS = ['#12a5e3', '#f47a1f', '#e8283a', '#14a878', '#ffffff', '#ff9a4d'];
 export function confetti(n = 60) {
   if (reduceMotion()) return;
   for (let i = 0; i < n; i++) {

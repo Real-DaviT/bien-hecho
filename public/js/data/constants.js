@@ -6,7 +6,7 @@ export const COLOR_ES = { blue: 'azul', orange: 'naranja', red: 'rojo', green: '
 
 export const COLOR_HEX = {
   blue: '#12A5E3',
-  orange: '#F7A21B',
+  orange: '#F47A1F',
   red: '#E8283A',
   green: '#14A878',
 };

@@ -44,6 +44,13 @@ async function getStore() {
   try { return await storePromise; } catch (e) { storePromise = null; throw e; }
 }
 
+// Calienta la conexión con Firebase en segundo plano: al pulsar "Crear sala" o "Unirme" ya está lista.
+if (!DEMO && isConfigured()) {
+  const warm = () => getStore().then((st) => st.warm && st.warm()).catch(() => {});
+  if ('requestIdleCallback' in window) requestIdleCallback(warm, { timeout: 1500 });
+  else setTimeout(warm, 400);
+}
+
 // ---------- estado de la app ----------
 let session = null;
 let unsub = null;
@@ -176,8 +183,9 @@ function openMenu() {
   const st = session.state;
   const online = st.kind === 'online';
   const chatOn = chat && chat.enabled;
+  const lat = online && st.latency != null ? `<p class="muted tiny" style="text-align:center;margin:0 0 8px">📶 Conexión: ${st.latency} ms ${st.latency < 400 ? '(rápida)' : st.latency < 1200 ? '(normal)' : '(lenta)'}</p>` : '';
   const o = overlay(`<div class="modal">
-    <h2>Menú</h2>
+    <h2>Menú</h2>${lat}
     <div class="menu-list">
       <button class="btn blue" data-m="rules">📖 Reglas</button>
       <button class="btn navy" data-m="sound">${sfx.muted ? '🔇 Sonido: apagado' : '🔊 Sonido: encendido'}</button>

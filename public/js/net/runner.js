@@ -13,7 +13,7 @@ const ENGINES = {
 };
 
 // Ajustable (las pruebas lo ponen a [0,0] para ir rápido).
-export const config = { botDelay: [1100, 1900] };
+export const config = { botDelay: [550, 1000] };
 
 export class GameRunner {
   constructor({ game, state, version = 1, rng = defaultRng, botDelay = config.botDelay, onChange }) {

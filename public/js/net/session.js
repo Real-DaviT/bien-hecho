@@ -129,6 +129,11 @@ export class OnlineSession extends Session {
     this.latestRoom = null;
     this.latestPriv = null;
     this.holdTimer = null;
+    this.lastPrivJson = {};   // última mano escrita de cada jugador (para no reescribir lo que no cambió)
+    this.privVer = {};        // versión en la que cambió por última vez la mano de cada jugador
+    this.secretTimer = null;
+    this.sentAt = 0;
+    this.state.latency = null;
   }
 
   // ---------- creación / unión ----------
@@ -148,33 +153,32 @@ export class OnlineSession extends Session {
         if (i === 7) throw new Error('No se pudo crear la sala. Revisa la configuración de Firebase y las reglas.');
       }
     }
-    await store.setMember(code, me.id, { name: me.name, bot: false, joinedAt: Date.now() });
     const s = new OnlineSession({ store, code, me, isHost: true });
-    await s.init();
+    // Entramos a la sala sin esperar: registrarse como miembro y abrir los listeners van a la vez.
+    const joined = store.setMember(code, me.id, { name: me.name, bot: false, joinedAt: Date.now() });
+    await Promise.all([joined, s.init()]);
     return s;
   }
 
   static async join({ store, code, me }) {
     code = normalizeCode(code);
-    const room = await store.getRoom(code);
+    // Sala y cantidad de miembros se leen a la vez (antes eran dos esperas seguidas).
+    const [room, count] = await Promise.all([store.getRoom(code), store.countMembers(code).catch(() => 0)]);
     if (!room || room.status === 'closed') throw new Error('Esa sala no existe o ya se cerró.');
     const isHost = room.hostId === me.id;
     const wasPlayer = (room.players || []).some((p) => p.id === me.id);
     if (room.status === 'playing' && !wasPlayer) throw new Error('La partida ya empezó.');
     if (room.status === 'lobby' && !isHost) {
-      const { max } = limitsFor(room.game);
       // El cupo exacto lo valida el anfitrión al empezar; aquí solo evitamos entrar a una sala llena.
-      let count = 0;
-      await new Promise((resolve) => {
-        const un = store.watchMembers(code, (list) => { count = list.length; un(); resolve(); });
-      });
-      if (count >= max) throw new Error('La sala está llena.');
-    }
-    if (!wasPlayer || room.status === 'lobby') {
-      await store.setMember(code, me.id, { name: me.name, bot: false, joinedAt: Date.now() });
+      if (count >= limitsFor(room.game).max) throw new Error('La sala está llena.');
     }
     const s = new OnlineSession({ store, code, me, isHost });
-    await s.init();
+    s.latestRoom = room; // ya la tenemos: la pantalla puede mostrarse en cuanto lleguen los listeners
+    // Registrarse como miembro y abrir los listeners ocurren a la vez, no uno detrás de otro.
+    const register = !wasPlayer || room.status === 'lobby'
+      ? store.setMember(code, me.id, { name: me.name, bot: false, joinedAt: Date.now() })
+      : Promise.resolve();
+    await Promise.all([register, s.init()]);
     return s;
   }
 
@@ -213,6 +217,12 @@ export class OnlineSession extends Session {
         }),
       );
     } else {
+      // Si el anfitrión cierra o cambia de pestaña, guardamos al instante la copia de respaldo.
+      if (typeof document !== 'undefined') {
+        this._onHide = () => { if (document.visibilityState === 'hidden' && this.secretSnapshot) this._scheduleSecret(true); };
+        document.addEventListener('visibilitychange', this._onHide);
+        window.addEventListener('pagehide', this._onHide);
+      }
       await this._hostResume();
       this.unsubs.push(store.watchInbox(code, (docs) => docs.forEach((d) => this._hostHandleInbox(d))));
     }
@@ -229,7 +239,9 @@ export class OnlineSession extends Session {
       return this.emit();
     }
     const priv = this.latestPriv;
-    const inSync = priv && priv.gid === room.gid && priv.v >= room.v;
+    // La mano solo se reescribe cuando cambia; room.pv dice en qué versión cambió la mía por última vez.
+    const need = (room.pv && room.pv[state.me.id]) || 0;
+    const inSync = priv && priv.gid === room.gid && priv.v >= need;
     clearTimeout(this.holdTimer);
     if (inSync) {
       state.pub = room.pub;
@@ -241,7 +253,17 @@ export class OnlineSession extends Session {
         state.pub = room.pub;
         state.priv = this.latestPriv;
         this.emit();
-      }, 700);
+      }, 350);
+    }
+    this._measureGuest(room);
+  }
+
+  // Invitado: tiempo entre enviar una jugada y ver su resultado.
+  _measureGuest(room) {
+    if (!this.sentAt || !room.pub) return;
+    if (room.pub.seq !== this.seqAtSend) {
+      this.state.latency = Math.round(Date.now() - this.sentAt);
+      this.sentAt = 0;
     }
   }
 
@@ -274,6 +296,8 @@ export class OnlineSession extends Session {
     const players = members.map((m) => ({ id: m.id, name: m.name, bot: !!m.bot }));
     if (this.runner) this.runner.destroy();
     this.lastSeq = {};
+    this.lastPrivJson = {};
+    this.privVer = {};
     this.gid = Math.random().toString(36).slice(2, 10);
     this.runner = GameRunner.create({
       game: room.game, players, difficulty: room.settings.difficulty, settings: room.settings,
@@ -289,13 +313,25 @@ export class OnlineSession extends Session {
     state.priv = snap.privs[state.me.id];
     state.room = { ...(state.room || {}), status: 'playing' };
     this.emit();
+    // Solo se escriben las manos que CAMBIARON (antes se reescribían todas en cada jugada).
     const privates = {};
-    for (const [pid, p] of Object.entries(snap.privs)) privates[pid] = { ...p, v: snap.v, gid: this.gid };
-    const room = { status: 'playing', pub: snap.pub, v: snap.v, gid: this.gid };
+    for (const [pid, p] of Object.entries(snap.privs)) {
+      const json = JSON.stringify(p);
+      if (this.lastPrivJson[pid] === json) continue;
+      this.lastPrivJson[pid] = json;
+      this.privVer[pid] = snap.v;
+      privates[pid] = { ...p, v: snap.v, gid: this.gid };
+    }
+    const room = { status: 'playing', pub: snap.pub, v: snap.v, gid: this.gid, pv: { ...this.privVer } };
     if (players) room.players = players;
     // Copia profunda AHORA: el estado vivo seguirá cambiando mientras se escribe.
-    const secret = JSON.parse(JSON.stringify({ runner: this.runner.serialize(), lastSeq: this.lastSeq, gid: this.gid }));
-    this.dirty = { room: JSON.parse(JSON.stringify(room)), privates: JSON.parse(JSON.stringify(privates)), secret };
+    const prev = this.dirty;
+    this.dirty = {
+      room: JSON.parse(JSON.stringify(room)),
+      // Si había un envío pendiente sin enviar, sus manos cambiadas también deben salir.
+      privates: { ...(prev ? prev.privates : {}), ...JSON.parse(JSON.stringify(privates)) },
+    };
+    this.secretSnapshot = JSON.parse(JSON.stringify({ runner: this.runner.serialize(), lastSeq: this.lastSeq, gid: this.gid }));
     this._flush();
   }
 
@@ -306,8 +342,11 @@ export class OnlineSession extends Session {
       while (this.dirty) {
         const batch = this.dirty;
         this.dirty = null;
+        const t0 = Date.now();
         try {
           await this.store.writeState(this.state.code, batch);
+          this.state.latency = Date.now() - t0;
+          if (this.state.error) this.state.error = null;
         } catch (e) {
           this.state.error = 'No se pudo guardar la partida: ' + (e.message || e);
           this.emit();
@@ -316,6 +355,20 @@ export class OnlineSession extends Session {
     } finally {
       this.writing = false;
     }
+    this._scheduleSecret();
+  }
+
+  // La copia de respaldo del anfitrión se guarda aparte y sin prisa, para no frenar la partida.
+  _scheduleSecret(now = false) {
+    clearTimeout(this.secretTimer);
+    const run = async () => {
+      const snap = this.secretSnapshot;
+      if (!snap) return;
+      this.secretSnapshot = null;
+      try { await this.store.writeSecret(this.state.code, snap); } catch (e) { /* se reintenta en la próxima jugada */ }
+    };
+    if (now) return run();
+    this.secretTimer = setTimeout(run, 600);
   }
 
   _hostHandleInbox(d) {
@@ -350,9 +403,12 @@ export class OnlineSession extends Session {
     if (this.runner) this.runner.destroy();
     this.runner = null;
     this.lastSeq = {};
+    this.lastPrivJson = {};
+    this.privVer = {};
+    clearTimeout(this.secretTimer);
     this.state.pub = null;
     this.state.priv = null;
-    await this.store.updateRoom(this.state.code, { status: 'lobby', pub: null, players: [], v: 0, gid: null });
+    await this.store.updateRoom(this.state.code, { status: 'lobby', pub: null, players: [], v: 0, gid: null, pv: null });
     // Los invitados que se hubieran ido durante la partida ya no cuentan: la lista de miembros manda.
   }
 
@@ -363,6 +419,8 @@ export class OnlineSession extends Session {
       return this.runner.act(this.state.me.id, action);
     }
     this.mySeq = Math.max(this.mySeq + 1, Date.now());
+    this.sentAt = Date.now();
+    this.seqAtSend = this.latestRoom && this.latestRoom.pub ? this.latestRoom.pub.seq : null;
     this.store.sendInbox(this.state.code, this.state.me.id, { uid: this.state.me.id, seq: this.mySeq, action });
     return { ok: true, pending: true };
   }
@@ -388,6 +446,9 @@ export class OnlineSession extends Session {
     for (const u of this.unsubs) try { u(); } catch (e) { /* noop */ }
     this.unsubs = [];
     clearTimeout(this.holdTimer);
+    if (this._onHide) { document.removeEventListener('visibilitychange', this._onHide); window.removeEventListener('pagehide', this._onHide); }
+    if (this.secretSnapshot && this.runner) this._scheduleSecret(true);
+    clearTimeout(this.secretTimer);
     if (this.runner) this.runner.destroy();
     this.listeners.clear();
     this.chatListeners.clear();
