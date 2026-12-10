@@ -365,14 +365,14 @@ export class MSView {
     const wait = async (ms) => { const t0 = Date.now(); while (!skip && Date.now() - t0 < ms) await sleep(40); };
     const cards = [...o.el.querySelectorAll('.rc')];
     sfx.play('shuffle');
-    await wait(1100);
+    await wait(650);
     cards.forEach((c) => c.classList.remove('shuf'));
     for (const c of cards) {
-      await wait(520);
+      await wait(300);
       c.classList.add('flipped');
       sfx.play('flip');
     }
-    await wait(500);
+    await wait(250);
     const v = o.el.querySelector('.reveal-verdict');
     v.hidden = false;
     v.className = `reveal-verdict ${ev.ok ? 'ok' : 'no'}`;
@@ -380,7 +380,7 @@ export class MSView {
     sfx.play(ev.ok ? 'built' : 'fail');
     haptic(ev.ok ? [30, 40, 60] : 160);
     if (ev.ok) confetti(70);
-    await wait(2200);
+    await wait(1300);
     o.close();
     const el = this.root.querySelector(`.part[data-part="${ev.part}"]`);
     if (el) {
@@ -388,7 +388,7 @@ export class MSView {
       el.classList.add(cls);
       setTimeout(() => el.classList.remove(cls), 1100);
     }
-    await sleep(500);
+    await sleep(200);
   }
 
   showEnd() {

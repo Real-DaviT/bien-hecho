@@ -149,3 +149,17 @@ Estas son interpretaciones mías de las reglas; cámbialas en `missions.js` / `m
 - **Misiones auto-cumplidas:** si una misión entra ya cumplida con la mesa, se resuelve sola; varias pueden cumplirse con la misma jugada.
 - **Historial** de misiones cumplidas: botón 📜 en Misión Cumplida.
 - **Velocidad online:** Firestore con detección automática de long-polling, conexión precalentada, crear/unirse en paralelo, solo se reescriben las manos que cambian, copia de respaldo aparte, bots más rápidos. En el menú (☰) se ve la latencia.
+
+## ⚡ Modo turbo (Realtime Database) — recomendado para jugar en línea
+Firestore pasa cada jugada por varios pasos (escribir, consultar, avisar). Realtime Database mantiene una conexión
+abierta y reparte los cambios casi al instante. El juego usa Firestore por defecto y cambia a turbo cuando existe `databaseURL`.
+
+1. En la consola de Firebase: **Compilación → Realtime Database → Crear base de datos**.
+   Ubicación: **Estados Unidos (us-central1)**, la más cercana a Colombia. Empieza en **modo bloqueado**.
+2. Pestaña **Reglas**: borra todo, pega el contenido de `database.rules.json` y pulsa **Publicar**.
+3. Pestaña **Datos**: copia la URL de arriba (empieza con `https://` y termina en `firebasedatabase.app` o `firebaseio.com`).
+4. En `public/js/firebase-config.js` agrega esta línea dentro de `firebaseConfig` (junto a `appId`):
+   `databaseURL: 'LA_URL_QUE_COPIASTE',`
+5. Sube el cambio a GitHub. Para volver a Firestore, borra esa línea.
+
+Para medir: menú ☰ → **📶 Medir conexión** (ida y vuelta al servidor en milisegundos). Comparen con y sin turbo.

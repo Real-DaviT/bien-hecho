@@ -1,6 +1,9 @@
 // Punto de entrada: cielo, navegación entre inicio / sala / partida, menú y chat.
 
 import { firebaseConfig, isConfigured } from './firebase-config.js';
+
+// Modo turbo: si en firebase-config.js hay un databaseURL (https://...), se usa Realtime Database.
+const useTurbo = () => isConfigured() && /^https:\/\//.test(String(firebaseConfig.databaseURL || ''));
 import { LocalSession, OnlineSession, normalizeCode } from './net/session.js';
 import { ChatDock } from './ui/chat.js';
 import { overlay, toast } from './ui/fx.js';
@@ -40,7 +43,12 @@ async function getStore() {
     return storePromise;
   }
   if (!isConfigured()) throw new Error('Falta configurar Firebase (mira la guía del README).');
-  if (!storePromise) storePromise = import('./net/firebaseStore.js').then((m) => m.createFirebaseStore(firebaseConfig));
+  if (!storePromise) {
+    // Con databaseURL usamos Realtime Database (modo turbo); si no, Firestore.
+    storePromise = useTurbo()
+      ? import('./net/rtdbStore.js').then((m) => m.createRtdbStore(firebaseConfig))
+      : import('./net/firebaseStore.js').then((m) => m.createFirebaseStore(firebaseConfig));
+  }
   try { return await storePromise; } catch (e) { storePromise = null; throw e; }
 }
 
@@ -62,6 +70,8 @@ let lastError = null;
 let homeApi = null;
 
 function teardown() {
+  lastSig = null;
+  keepAwake(false);
   if (unsub) unsub();
   unsub = null;
   if (view) view.destroy();
@@ -141,7 +151,33 @@ function enter(s) {
     copyCode: async () => { try { await navigator.clipboard.writeText(session.state.code); toast('Código copiado', 'good'); } catch (e) { toast(session.state.code); } },
   };
   window.__ctx = ctx;
+  lastSig = null;
   unsub = session.subscribe((state) => route(state, ctx));
+  if (s.state.kind === 'online') keepAwake(true);
+}
+
+// Evita que la pantalla se apague mientras estás en una sala (si el anfitrión se duerme, la partida se frena para todos).
+let wakeLock = null;
+async function keepAwake(on) {
+  try {
+    if (!on) { if (wakeLock) await wakeLock.release(); wakeLock = null; return; }
+    if ('wakeLock' in navigator && !wakeLock) {
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeLock.addEventListener('release', () => { wakeLock = null; });
+    }
+  } catch (e) { /* no disponible: da igual */ }
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && session && session.state.kind === 'online') keepAwake(true); });
+
+// Firma barata de lo que realmente se ve. Si no cambió nada (p. ej. el eco de nuestra propia escritura),
+// no se vuelve a dibujar toda la pantalla.
+let lastSig = null;
+function signature(state) {
+  const r = state.room || {};
+  return JSON.stringify([
+    r.status, r.settings, state.members, state.pub, state.priv, state.error, state.kind,
+    (state.chat || []).length,
+  ]);
 }
 
 function route(state, ctx) {
@@ -171,9 +207,13 @@ function route(state, ctx) {
   if (kind !== viewKind) {
     if (view) view.destroy();
     viewKind = kind;
+    lastSig = null;
     view = lobby ? new LobbyView(app, session, ctx) : room.game === 'mc' ? new MCView(app, session, ctx) : new MSView(app, session, ctx);
     document.title = (room.game === 'mc' ? 'Misión Cumplida' : 'Misión Secreta') + ' · ¡Bien hecho!';
   }
+  const sig = signature(state);
+  if (sig === lastSig && !view.alwaysRender) return;
+  lastSig = sig;
   view.update(state);
 }
 
@@ -189,6 +229,7 @@ function openMenu() {
     <div class="menu-list">
       <button class="btn blue" data-m="rules">📖 Reglas</button>
       <button class="btn navy" data-m="sound">${sfx.muted ? '🔇 Sonido: apagado' : '🔊 Sonido: encendido'}</button>
+      ${online ? `<button class="btn navy" data-m="ping">📶 Medir conexión</button>` : ''}
       ${online ? `<button class="btn navy" data-m="chat">${chatOn ? '💬 Ocultar comunicación' : '💬 Activar comunicación (tecla C)'}</button><button class="btn navy" data-m="code">🔗 Copiar código de sala</button>` : ''}
       <button class="btn red" data-m="leave">🚪 Salir de la partida</button>
       <button class="btn ghost" data-m="close">Seguir jugando</button>
@@ -196,6 +237,13 @@ function openMenu() {
   o.el.querySelectorAll('[data-m]').forEach((b) => (b.onclick = () => {
     const m = b.dataset.m;
     if (m === 'close') return o.close();
+    if (m === 'ping') {
+      b.textContent = '📶 Midiendo…';
+      session.ping().then((ms) => {
+        b.textContent = ms == null ? '📶 Sin respuesta: revisa tu conexión' : `📶 ${ms} ms · ${ms < 300 ? 'excelente' : ms < 800 ? 'normal' : 'lenta'}`;
+      });
+      return;
+    }
     o.close();
     if (m === 'rules') openRules(st.room.game);
     if (m === 'sound') { sfx.toggle(); toast(sfx.muted ? 'Sonido apagado' : 'Sonido encendido'); }

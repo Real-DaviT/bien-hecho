@@ -2,10 +2,20 @@
 // privacidad de manos, reanudación del anfitrión y chat.
 import assert from 'node:assert/strict';
 import { MemoryDB } from '../public/js/net/memoryStore.js';
+import { buildRtdbStore } from '../public/js/net/rtdbStore.js';
+import { FakeRTDB } from './fakeRtdb.mjs';
 import { OnlineSession } from '../public/js/net/session.js';
 import { config } from '../public/js/net/runner.js';
 
 config.botDelay = [0, 0];
+
+// STORE=rtdb ejecuta las mismas pruebas contra el almacén de Realtime Database (con un RTDB falso que imita sus rarezas).
+const BACKEND = process.env.STORE === 'rtdb' ? 'rtdb' : 'memoria';
+class RtdbTestDB {
+  constructor() { this.fake = new FakeRTDB(); }
+  client(uid) { return buildRtdbStore(this.fake.sdkFor(uid), uid); }
+}
+const makeDB = () => (BACKEND === 'rtdb' ? new RtdbTestDB() : new MemoryDB());
 const sleep = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 const until = async (fn, ms = 4000) => { const t0 = Date.now(); while (!fn()) { if (Date.now() - t0 > ms) throw new Error('timeout esperando condición'); await sleep(2); } };
 
@@ -49,10 +59,10 @@ async function playOut(sessions, chooser, maxSteps = 3000) {
 }
 
 let passed = 0;
-const t = async (name, fn) => { await fn(); passed++; console.log('  ok  ' + name); };
+const t = async (name, fn) => { await fn(); passed++; console.log(`  ok  [${BACKEND}] ` + name); };
 
 await t('MC online: sala con anfitrión, 2 invitados y 1 bot; privacidad y fin de partida', async () => {
-  const db = new MemoryDB();
+  const db = makeDB();
   const mk = (id, name) => ({ store: db.client(id), me: { id, name } });
   const H = mk('u-host', 'Ana'), G1 = mk('u-g1', 'Beto'), G2 = mk('u-g2', 'Cami');
   const host = await OnlineSession.create({ store: H.store, game: 'mc', me: H.me, settings: { difficulty: 'beginner', mode: 'remoto' } });
@@ -83,7 +93,7 @@ await t('MC online: sala con anfitrión, 2 invitados y 1 bot; privacidad y fin d
 });
 
 await t('MC online: el anfitrión recarga la página en plena partida y continúa', async () => {
-  const db = new MemoryDB();
+  const db = makeDB();
   const hs = db.client('u-host');
   const me = { id: 'u-host', name: 'Ana' };
   let host = await OnlineSession.create({ store: hs, game: 'mc', me, settings: { difficulty: 'beginner' } });
@@ -115,7 +125,7 @@ await t('MC online: el anfitrión recarga la página en plena partida y continú
 });
 
 await t('MS online: 6 jugadores (3 reales + 3 bots), identidades privadas y fin', async () => {
-  const db = new MemoryDB();
+  const db = makeDB();
   const mk = (id, name) => ({ store: db.client(id), me: { id, name } });
   const H = mk('h', 'Ana'), A = mk('a', 'Beto'), B = mk('b', 'Cami');
   const host = await OnlineSession.create({ store: H.store, game: 'ms', me: H.me, settings: { mode: 'remoto' } });
@@ -144,7 +154,7 @@ await t('MS online: 6 jugadores (3 reales + 3 bots), identidades privadas y fin'
 });
 
 await t('Chat en vivo, expulsión y cierre de sala', async () => {
-  const db = new MemoryDB();
+  const db = makeDB();
   const host = await OnlineSession.create({ store: db.client('h'), game: 'mc', me: { id: 'h', name: 'Ana' }, settings: { mode: 'remoto' } });
   const g = await OnlineSession.join({ store: db.client('g'), code: host.state.code, me: { id: 'g', name: 'Beto' } });
   const got = [];

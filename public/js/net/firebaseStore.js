@@ -37,6 +37,7 @@ export async function createFirebaseStore(config) {
   const clean = (o) => JSON.parse(JSON.stringify(o)); // Firestore no admite "undefined"
   const expire = () => ({ expireAt: Timestamp.fromMillis(Date.now() + 3 * DAY) }); // para la política TTL opcional
   const roomRef = (code) => doc(db, 'rooms', code);
+  let warmUnsub = null;
 
   return {
     uid,
@@ -85,8 +86,13 @@ export async function createFirebaseStore(config) {
       return s.size;
     },
     // Abre la conexión y despierta la red antes de que el jugador pulse nada.
+    // Una escucha mínima y permanente abre el canal de tiempo real ya, no al crear/unirse (ahorra 1-2 s).
     async warm() {
-      try { await getDoc(doc(db, 'rooms', '_warm')); } catch (e) { /* da igual: solo calienta */ }
+      if (warmUnsub) return;
+      await new Promise((res) => {
+        warmUnsub = onSnapshot(doc(db, 'rooms', '_warm'), () => res(), () => res());
+        setTimeout(res, 4000);
+      });
     },
     async getSecret(code) {
       const s = await getDoc(doc(db, 'rooms', code, 'secret', 'host'));

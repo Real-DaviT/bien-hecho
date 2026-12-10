@@ -101,6 +101,7 @@ export class LocalSession extends Session {
     return this.runner.act(this.state.me.id, action);
   }
   sendChat() {}
+  ping() { return Promise.resolve(0); }
   leave() {
     this.destroy();
   }
@@ -202,6 +203,12 @@ export class OnlineSession extends Session {
       store.watchMembers(code, (list) => {
         list.sort((a, b) => a.joinedAt - b.joinedAt);
         state.members = list;
+        const mine = list.find((m) => m.id === myId);
+        if (mine && this._pingWait && mine.ping === this._pingWait.token) {
+          const w = this._pingWait;
+          this._pingWait = null;
+          w.resolve(Date.now() - w.t);
+        }
         if (list.some((m) => m.id === myId)) this.wasMember = true;
         else if (this.wasMember && state.room && state.room.status === 'lobby' && !state.isHost) state.kicked = true;
         this.emit();
@@ -423,6 +430,19 @@ export class OnlineSession extends Session {
     this.seqAtSend = this.latestRoom && this.latestRoom.pub ? this.latestRoom.pub.seq : null;
     this.store.sendInbox(this.state.code, this.state.me.id, { uid: this.state.me.id, seq: this.mySeq, action });
     return { ok: true, pending: true };
+  }
+
+  // Mide cuánto tarda en ir un cambio hasta el servidor y volver a nosotros (ida y vuelta real, en ms).
+  ping() {
+    const { state, store } = this;
+    const mine = state.members.find((m) => m.id === state.me.id);
+    const data = { name: state.me.name, bot: false, joinedAt: mine ? mine.joinedAt : Date.now() };
+    return new Promise((resolve) => {
+      const token = 'p' + Date.now() + Math.random().toString(36).slice(2, 5);
+      this._pingWait = { token, t: Date.now(), resolve };
+      store.setMember(state.code, state.me.id, { ...data, ping: token }).catch(() => resolve(null));
+      setTimeout(() => { if (this._pingWait && this._pingWait.token === token) { this._pingWait = null; resolve(null); } }, 8000);
+    });
   }
 
   sendChat(msg) {

@@ -5,9 +5,9 @@ import { dirname, join } from 'node:path';
 
 const dir = dirname(fileURLToPath(import.meta.url));
 let failed = 0;
-for (const file of ['engine.test.mjs', 'online.test.mjs']) {
-  console.log(`\n=== ${file} ===`);
-  const r = spawnSync(process.execPath, [join(dir, file)], { stdio: 'inherit' });
+for (const [file, env] of [['engine.test.mjs', {}], ['online.test.mjs', {}], ['online.test.mjs', { STORE: 'rtdb' }]]) {
+  console.log(`\n=== ${file} ${env.STORE ? '(' + env.STORE + ')' : ''} ===`);
+  const r = spawnSync(process.execPath, [join(dir, file)], { stdio: 'inherit', env: { ...process.env, ...env } });
   if (r.status !== 0) failed++;
 }
 console.log(failed ? `\n${failed} archivo(s) de pruebas FALLARON` : '\nTodas las pruebas pasaron ✔');
