@@ -9,6 +9,7 @@ export const firebaseConfig = {
   storageBucket: 'waos-hecho.firebasestorage.app',
   messagingSenderId: '344930039478',
   appId: '1:344930039478:web:582996f39cc32689e95817',
+  databaseURL: 'https://waos-hecho-default-rtdb.firebaseio.com/',
 };
 
 export function isConfigured() {
