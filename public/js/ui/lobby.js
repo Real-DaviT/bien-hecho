@@ -44,6 +44,7 @@ export class LobbyView {
 
     const settings = `
       ${game === 'mc' ? `<label class="field"><span>Dificultad</span>${seg('difficulty', DIFFICULTIES.map((d) => [d.id, d.label]), s.difficulty, !isHost)}</label>` : ''}
+      ${game === 'mc' ? `<label class="field"><span>Tipo de misiones</span>${seg('missionMode', [['leader', 'Misiones de líder'], ['intern', 'Misiones de pasante']], s.missionMode || 'leader', !isHost)}</label>` : ''}
       <label class="field"><span>¿Cómo juegan?</span>${seg('mode', [['presencial', 'Cerca'], ['remoto', 'A distancia (chat)']], s.mode, !isHost)}</label>
       ${game === 'ms' ? `<label class="field"><span>¿Los saboteadores se conocen?</span>${seg('saboteursKnow', [['true', 'Sí'], ['false', 'No']], String(s.saboteursKnow !== false), !isHost)}</label>` : ''}`;
 

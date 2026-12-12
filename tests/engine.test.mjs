@@ -88,6 +88,68 @@ t('misiones: "dos adyacentes" exige EXACTAMENTE dos del color (no 3 ni 4)', () =
     assert.ok(!evalMission(m, [C(color, 1), C(other, 2), C(color, 3), C(other, 4)]), 'separadas no vale');
   }
 });
+t('misiones: modo líder (exacto) vs modo pasante (admite más cartas del color)', () => {
+  const NM = { red: 'rojas', orange: 'naranja', blue: 'azules', green: 'verdes' };
+  for (const [color, other] of [['red', 'blue'], ['orange', 'green'], ['blue', 'red'], ['green', 'orange']]) {
+    const adj = byText(`Hay dos cartas ${NM[color]} adyacentes`);
+    const non = byText(`Hay dos cartas ${NM[color]} no adyacentes`);
+    const alt = byText(`Dos cartas alternas son de color ${{ red: 'rojo', orange: 'naranja', blue: 'azul', green: 'verde' }[color]}`);
+    const X = color, o = other;
+    // azul, azul, rojo, azul  ->  líder: no; pasante: sí
+    const aaoa = [C(X, 1), C(X, 2), C(o, 3), C(X, 4)];
+    assert.ok(!evalMission(adj, aaoa, true), 'líder: 3 del color no cumple adyacentes');
+    assert.ok(evalMission(adj, aaoa, false), 'pasante: sobra una pero existe el par');
+    // tres juntas
+    const aaao = [C(X, 1), C(X, 2), C(X, 3), C(o, 4)];
+    assert.ok(!evalMission(adj, aaao, true));
+    assert.ok(evalMission(adj, aaao, false));
+    // sin par adyacente nunca vale en ninguno
+    const axax = [C(X, 1), C(o, 2), C(X, 3), C(o, 4)];
+    assert.ok(!evalMission(adj, axax, true));
+    assert.ok(!evalMission(adj, axax, false));
+    // no adyacentes: X o X X  (posiciones 0,2,3)
+    const noA = [C(X, 1), C(o, 2), C(X, 3), C(X, 4)];
+    assert.ok(!evalMission(non, noA, true), 'líder: 3 del color no cumple no adyacentes');
+    assert.ok(evalMission(non, noA, false), 'pasante: existe un par no adyacente');
+    const noB = [C(X, 1), C(o, 2), C(o, 3), C(X, 4)];
+    assert.ok(evalMission(non, noB, true) && evalMission(non, noB, false));
+    // las 4 del color
+    const all = [C(X, 1), C(X, 2), C(X, 3), C(X, 4)];
+    assert.ok(!evalMission(non, all, true) && evalMission(non, all, false));
+    assert.ok(!evalMission(alt, all, true) && evalMission(alt, all, false));
+    // alternas: X o X o  (0,2) con extra en posición 1 -> líder no
+    const altEx = [C(X, 1), C(X, 2), C(X, 3), C(o, 4)];
+    assert.ok(!evalMission(alt, altEx, true), 'líder: alternas exige exactamente dos');
+    assert.ok(evalMission(alt, altEx, false), 'pasante: las posiciones 0 y 2 son del color');
+    const altOk = [C(X, 1), C(o, 2), C(X, 3), C(o, 4)];
+    assert.ok(evalMission(alt, altOk, true) && evalMission(alt, altOk, false));
+  }
+  // El modo NO toca "alternas par/impar" ni "tres cartas": mismo resultado en ambos modos.
+  const par = byText('Dos cartas alternas son pares y dos impares');
+  for (const tops of [[C('blue', 2), C('red', 1), C('blue', 4), C('green', 3)], [C('blue', 1), C('red', 1), C('blue', 4), C('green', 3)]]) {
+    assert.equal(evalMission(par, tops, true), evalMission(par, tops, false));
+  }
+  const tres = byText('Hay tres cartas azules');
+  const tr = [C('blue', 1), C('blue', 2), C('blue', 3), C('red', 4)];
+  assert.ok(evalMission(tres, tr, true) && evalMission(tres, tr, false));
+  assert.ok(!evalMission(tres, [C('blue', 1), C('blue', 2), C('blue', 3), C('blue', 4)], false), 'tres sigue siendo exactamente tres');
+});
+t('MC: el modo por defecto es líder; pasante se guarda y llega a la vista pública con la lista de montones', () => {
+  const rng = seededRng(7);
+  const a = createMC({ players: [{ id: 'a', name: 'A' }], difficulty: 'normal' }, rng);
+  assert.equal(a.missionMode, 'leader');
+  assert.equal(publicMC(a).missionMode, 'leader');
+  const b = createMC({ players: [{ id: 'a', name: 'A' }], difficulty: 'normal', settings: { missionMode: 'intern' } }, seededRng(7));
+  assert.equal(b.missionMode, 'intern');
+  const pub = publicMC(b);
+  assert.equal(pub.missionMode, 'intern');
+  assert.equal(pub.pileLists.length, 4);
+  pub.pileLists.forEach((l, i) => {
+    assert.match(l, /^([rbog][1-7])+$/);
+    assert.equal(l.length / 2, b.piles[i].cards.length);
+  });
+  assert.ok(JSON.stringify(pub.pileLists).length < 400, 'la lista compacta pesa muy poco');
+});
 t('misiones: escaleras, repetidos, conteos, colores permitidos', () => {
   const B = 'blue', R = 'red';
   assert.ok(evalMission(byText('Hay escalera de tres cartas seguidas'), [C(B, 7), C(B, 3), C(B, 4), C(B, 5)]));
@@ -141,9 +203,9 @@ t('MC: vistas pública/privada no filtran manos ni mazo', () => {
   assert.equal(privateMC(s, 'p1').hand.length, 4);
 });
 
-function simMC(n, difficulty, seed) {
+function simMC(n, difficulty, seed, settings) {
   const rng = seededRng(seed);
-  const s = createMC({ players: P(n), difficulty }, rng);
+  const s = createMC({ players: P(n), difficulty, settings }, rng);
   let guard = 0;
   while (s.status === 'playing') {
     const pid = s.order[s.turn];
@@ -166,6 +228,15 @@ t('MC: 1500 partidas con bots terminan siempre y son serializables', () => {
   console.log('     victorias bots MC:', JSON.stringify(stats));
 });
 
+t('MC: 600 partidas con bots en modo pasante terminan siempre', () => {
+  let won = 0;
+  for (let g = 0; g < 600; g++) {
+    const st = simMC(1 + (g % 4), 'normal', 5000 + g, { missionMode: 'intern' });
+    assert.equal(st.missionMode, 'intern');
+    if (st.status === 'won') won++;
+  }
+  console.log('     victorias bots (pasante):', Math.round((won / 600) * 100) + '%');
+});
 t('MC: misión que ya está cumplida al entrar se resuelve sola; varias a la vez; con historial', () => {
   const C2 = (c, n, id) => ({ id, c, n });
   const s = createMC({ players: P(2), difficulty: 'normal' }, seededRng(4));

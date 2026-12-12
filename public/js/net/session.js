@@ -65,7 +65,7 @@ export class LocalSession extends Session {
     super();
     this.game = game;
     this.botCount = bots;
-    this.settings = { mode: 'presencial', difficulty: 'normal', saboteursKnow: true, ...settings };
+    this.settings = { mode: 'presencial', difficulty: 'normal', missionMode: 'leader', saboteursKnow: true, ...settings };
     this.state.kind = 'local';
     this.state.me = me;
     this.state.room = { game, status: 'playing', hostId: me.id, settings: this.settings };
@@ -141,7 +141,7 @@ export class OnlineSession extends Session {
   static async create({ store, game, me, settings = {} }) {
     const room = {
       game, hostId: me.id, status: 'lobby', v: 0, pub: null, players: [], createdAt: Date.now(),
-      settings: { mode: 'presencial', difficulty: 'normal', saboteursKnow: true, ...settings },
+      settings: { mode: 'presencial', difficulty: 'normal', missionMode: 'leader', saboteursKnow: true, ...settings },
     };
     let code = null;
     for (let i = 0; i < 8; i++) {

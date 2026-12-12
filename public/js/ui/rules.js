@@ -17,7 +17,18 @@ export const RULES = {
       <li>Las misiones miran <b>solo las 4 cartas de arriba</b>, en fila.</li>
       <li><b>Adyacentes</b>: una junto a la otra. <b>No adyacentes</b>: con alguna carta en medio. <b>Alternas</b>: una sí, una no (1ª y 3ª, o 2ª y 4ª).</li>
       <li>"Suman el doble / igual que": los dos colores deben estar presentes.</li>
-      <li>"Hay dos cartas… adyacentes": exactamente dos de ese color y juntas (tres o cuatro juntas no valen). "Hay tres cartas…": exactamente tres. Escalera de tres: números consecutivos seguidos (sube o baja); de cuatro: en cualquier orden.</li>
+      <li>"Hay tres cartas…": exactamente tres. Escalera de tres: números consecutivos seguidos (sube o baja); de cuatro: en cualquier orden.</li>
+    </ul>
+    <h3>Misiones de líder o de pasante</h3>
+    <ul>
+      <li>Se elige al empezar (por defecto, <b>líder</b>) y afecta solo a las misiones de color "dos cartas… adyacentes / no adyacentes" y "dos cartas alternas son de color…".</li>
+      <li><b>Líder</b>: debe haber <b>exactamente dos</b> cartas de ese color arriba, en la posición pedida.</li>
+      <li><b>Pasante</b>: puede haber más cartas de ese color, siempre que exista el par pedido (por ejemplo, azul-azul-rojo-azul cumple "dos azules adyacentes").</li>
+      <li>"Alternas pares e impares" y el resto de misiones funcionan igual en los dos modos.</li>
+    </ul>
+    <h3>Ver las cartas</h3>
+    <ul>
+      <li>Toca <b>🔍 Cartas</b> para ver lo que hay en cada montón y qué cartas aún no se ven (la información de la mesa es abierta).</li>
     </ul>
     <h3>Comunicación</h3>
     <p>No se puede decir qué cartas tienes. Sí puedes avisar de que <b>no jueguen en un montón</b> porque piensas cerrar una misión ahí.</p>

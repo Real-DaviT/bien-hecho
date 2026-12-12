@@ -6,9 +6,14 @@
 //   - "no adyacentes" = posiciones que no son vecinas (0-2, 0-3, 1-3)
 //   - "alternas"    = una sí, una no (0-2 ó 1-3)
 //
+// Modo de misiones (solo las misiones de dos cartas de un COLOR: adyacentes, no adyacentes y alternas):
+//   - 'leader' (Líder, por defecto): exactamente dos cartas de ese color, en la posición pedida.
+//   - 'intern' (Pasante): vale que haya más cartas del color, siempre que exista el par pedido.
+//   "Alternas par/impar", "Hay tres cartas" y el resto de misiones no dependen del modo.
+//
 // Decisiones de interpretación (ajustables aquí):
 //   - "suman el doble / igual que": ambos colores deben estar presentes (si no, 0 = 0 se cumpliría solo).
-//   - "Hay tres cartas X": exactamente tres. "Hay dos cartas X adyacentes": exactamente dos y juntas.
+//   - "Hay tres cartas X": exactamente tres. Las de dos cartas de color dependen del modo (ver arriba).
 //   - Escalera de tres: tres cartas vecinas con números consecutivos, ascendente o descendente.
 //   - Escalera de cuatro: los cuatro números son consecutivos en cualquier orden.
 
@@ -73,7 +78,7 @@ export const MISSIONS = RAW.map(([type, params, text], i) => ({ id: i + 1, type,
 
 export const MISSION_BY_ID = Object.fromEntries(MISSIONS.map((m) => [m.id, m]));
 
-export function evalMission(m, tops) {
+export function evalMission(m, tops, strict = true) {
   const nums = tops.map((t) => t.n);
   const cols = tops.map((t) => t.c);
   const sum = (c) => tops.reduce((s, t) => s + (t.c === c ? t.n : 0), 0);
@@ -109,16 +114,18 @@ export function evalMission(m, tops) {
     case 'count':
       return cnt(m.color) === m.value;
     case 'adj': {
-      // Exactamente dos cartas de ese color en la mesa, y están juntas (no vale 3 ni 4).
       const p = at(m.color);
-      return p.length === 2 && p[1] - p[0] === 1;
+      if (strict) return p.length === 2 && p[1] - p[0] === 1; // exactamente dos y juntas
+      return p.length >= 2 && p.some((i) => p.includes(i + 1)); // hay un par junto (puede haber más cartas del color)
     }
     case 'nonAdj': {
       const p = at(m.color);
+      if (strict) return p.length === 2 && p[1] - p[0] >= 2;
       return p.some((i) => p.some((j) => j - i >= 2));
     }
     case 'alt': {
       const p = at(m.color);
+      if (strict) return p.length === 2 && p[1] - p[0] === 2; // exactamente dos y alternas
       return (p.includes(0) && p.includes(2)) || (p.includes(1) && p.includes(3));
     }
     case 'altParity': {

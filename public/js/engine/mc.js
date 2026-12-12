@@ -41,7 +41,8 @@ function pushLog(state, entry) {
   if (state.log.length > 50) state.log.shift();
 }
 
-export function createMC({ players, difficulty = 'normal' }, rng) {
+export function createMC({ players, difficulty = 'normal', missionMode, settings }, rng) {
+  const mode = (missionMode || (settings && settings.missionMode)) === 'intern' ? 'intern' : 'leader';
   const n = players.length;
   if (n < 1 || n > 4) throw new Error('Misión Cumplida es de 1 a 4 jugadores');
   const total = missionTarget(n, difficulty);
@@ -61,6 +62,7 @@ export function createMC({ players, difficulty = 'normal' }, rng) {
     game: 'mc',
     status: 'playing',
     difficulty,
+    missionMode: mode,
     players: players.map((p) => ({ id: p.id, name: p.name, bot: !!p.bot })),
     order: players.map((p) => p.id),
     turn: 0,
@@ -100,7 +102,7 @@ function resolveMissions(state, pid) {
     const tops = state.piles.map(topOf);
     const slots = [];
     state.missions.forEach((mid, slot) => {
-      if (mid != null && evalMission(MISSION_BY_ID[mid], tops)) slots.push(slot);
+      if (mid != null && evalMission(MISSION_BY_ID[mid], tops, state.missionMode !== 'intern')) slots.push(slot);
     });
     if (!slots.length) break;
     const chain = guard > 1;
@@ -113,6 +115,8 @@ function resolveMissions(state, pid) {
     }
   }
 }
+
+const COLOR_KEY = { red: 'r', blue: 'b', orange: 'o', green: 'g' };
 
 const err = (error) => ({ ok: false, error });
 
@@ -164,10 +168,13 @@ export function publicMC(state) {
     game: 'mc',
     status: state.status,
     difficulty: state.difficulty,
+    missionMode: state.missionMode || 'leader',
     players: state.players,
     order: state.order,
     turnPid: state.status === 'playing' ? state.order[state.turn] : null,
     piles: state.piles.map((p) => ({ count: p.cards.length, cards: p.cards.slice(-3) })),
+    // Contenido completo de cada montón (información abierta), en texto compacto: base → tope, 2 letras por carta (color+número).
+    pileLists: state.piles.map((p) => p.cards.map((c) => COLOR_KEY[c.c] + c.n).join('')),
     missions: state.missions,
     history: state.history,
     done: state.done,

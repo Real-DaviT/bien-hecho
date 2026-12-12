@@ -5,6 +5,9 @@ import { esc, iconCard, mascot, numberCard } from './art.js';
 import { overlay } from './fx.js';
 import { RULES } from './rules.js';
 import { sfx } from './sfx.js';
+import { streakHtml } from './streaks.js';
+import { canInstall } from './install.js';
+import { cycleTheme, themeLabel } from './theme.js';
 
 const seg = (name, options, value) =>
   `<div class="seg" data-seg="${name}">${options.map(([v, label]) => `<button type="button" data-v="${v}" class="${String(v) === String(value) ? 'on' : ''}">${label}</button>`).join('')}</div>`;
@@ -47,8 +50,14 @@ export function renderHome(root, { name, online, resume, handlers }) {
         </div>
         ${online ? '' : '<p class="muted tiny" style="margin:8px 0 0">Las salas en línea necesitan configurar Firebase (mira la guía). El modo solitario y las prácticas con bots funcionan sin eso.</p>'}
       </div>
+      <p class="footer-note"><a href="#" id="theme-link">${themeLabel()}</a>${canInstall() ? ' · <a href="#" id="install-link">📲 Instalar como app</a>' : ''}</p>
       <p class="footer-note">Hecho para jugar entre amigos · <a href="#" id="r-mc">Reglas Misión Cumplida</a> · <a href="#" id="r-ms">Reglas Misión Secreta</a></p>
     </div>`;
+
+  const tl = root.querySelector('#theme-link');
+  if (tl) tl.onclick = (e) => { e.preventDefault(); cycleTheme(); tl.textContent = themeLabel(); };
+  const il = root.querySelector('#install-link');
+  if (il) il.onclick = (e) => { e.preventDefault(); if (window.__install) window.__install(); };
 
   const nameEl = root.querySelector('#name');
   const getName = () => {
@@ -66,8 +75,13 @@ export function renderHome(root, { name, online, resume, handlers }) {
   return { setCode: (c) => { root.querySelector('#code').value = c; } };
 }
 
+const MM_NOTE = {
+  leader: 'Las misiones de dos cartas de un color exigen exactamente dos.',
+  intern: 'Esas misiones admiten más cartas del color si existe el par pedido.',
+};
+
 function openModeSheet(game, name, online, handlers) {
-  const f = { difficulty: 'normal', bots: 0, players: 5, mode: 'presencial', know: 'yes' };
+  const f = { difficulty: 'normal', bots: 0, players: 5, mode: 'presencial', know: 'yes', missionMode: 'leader' };
   const diffSeg = () => seg('difficulty', DIFFICULTIES.map((d) => [d.id, d.label]), f.difficulty);
   const modeSeg = () => seg('mode', [['presencial', 'Cerca (presencial)'], ['remoto', 'A distancia (con chat)']], f.mode);
   const onlineNote = online ? '' : '<p class="muted tiny">Configura Firebase para habilitar las salas en línea.</p>';
@@ -77,8 +91,10 @@ function openModeSheet(game, name, online, handlers) {
       ? `<div class="modal">
           <h2>Misión Cumplida</h2>
           <label class="field"><span>Dificultad</span>${diffSeg()}</label>
+          <label class="field"><span>Tipo de misiones</span>${seg('missionMode', [['leader', 'Misiones de líder'], ['intern', 'Misiones de pasante']], f.missionMode)}<small class="muted tiny" id="mm-note">${MM_NOTE.leader}</small></label>
           <h3>En este dispositivo</h3>
           <label class="field"><span>Compañeros bot</span>${seg('bots', [[0, 'Ninguno (solitario)'], [1, '1'], [2, '2'], [3, '3']], f.bots)}</label>
+          <p class="muted tiny" id="streak-line" style="margin:0 0 6px"></p>
           <div class="actions"><button class="btn orange" data-act="local">Jugar ahora</button></div>
           <h3>Con amigos (sala en línea)</h3>
           <label class="field"><span>¿Cómo juegan?</span>${modeSeg()}</label>
@@ -101,11 +117,19 @@ function openModeSheet(game, name, online, handlers) {
 
   const o = overlay(html, { closeOnClick: true });
   const modal = o.el.querySelector('.modal');
+  const refresh = () => {
+    const note = modal.querySelector('#mm-note');
+    if (note) note.textContent = MM_NOTE[f.missionMode] || '';
+    const line = modal.querySelector('#streak-line');
+    if (line) line.innerHTML = +f.bots === 0 ? streakHtml(f.difficulty) : '';
+  };
+  refresh();
   modal.querySelectorAll('[data-seg]').forEach((s) => {
     s.querySelectorAll('button').forEach((b) => (b.onclick = () => {
       s.querySelectorAll('button').forEach((x) => x.classList.remove('on'));
       b.classList.add('on');
       f[s.dataset.seg] = b.dataset.v;
+      refresh();
       sfx.play('tap');
     }));
   });
@@ -114,7 +138,7 @@ function openModeSheet(game, name, online, handlers) {
     if (act === 'close') return o.close();
     if (act === 'rules') return openRules(game);
     o.close();
-    const settings = { difficulty: f.difficulty, mode: f.mode, saboteursKnow: f.know === 'yes' };
+    const settings = { difficulty: f.difficulty, mode: f.mode, missionMode: f.missionMode, saboteursKnow: f.know === 'yes' };
     if (act === 'local') handlers.local({ game, name, bots: game === 'mc' ? +f.bots : +f.players - 1, settings: { ...settings, mode: 'presencial' } });
     if (act === 'room') handlers.create({ game, name, settings });
   }));

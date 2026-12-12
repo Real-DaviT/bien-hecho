@@ -6,6 +6,8 @@ import { esc, highlight, mascot, missionBack, missionCard, numberCard } from './
 import { endActionsHtml, nameOfFactory, playersHtml, topbarHtml } from './common.js';
 import { confetti, flyFrom, ghostOut, haptic, overlay, toast } from './fx.js';
 import { sfx } from './sfx.js';
+import { recordResult, streakHtml } from './streaks.js';
+import { cardsViewHtml } from './pileview.js';
 
 const topOf = (p) => p.cards[p.cards.length - 1];
 const fits = (card, pile) => card.c === topOf(pile).c || card.n === topOf(pile).n;
@@ -55,6 +57,33 @@ export class MCView {
         <div class="actions"><button class="btn navy" id="hist-close">Cerrar</button></div>
       </div>`, { closeOnClick: true });
     this.histOverlay.el.querySelector('#hist-close').onclick = () => this.closeHistory();
+  }
+
+  openCards() {
+    this.closeCards();
+    if (!this.state || !this.state.pub) return;
+    const self = this;
+    this.cardsTab = this.cardsTab || 'piles';
+    const o = overlay(`<div class="modal hist-modal pv-modal">
+        <h2>Cartas de la mesa</h2>
+        <div class="pv-host"></div>
+        <div class="actions"><button class="btn navy" id="pv-close">Cerrar</button></div>
+      </div>`, { closeOnClick: true });
+    o.render = () => {
+      const st = self.state;
+      if (!st || !st.pub || !st.priv) return;
+      const host = o.el.querySelector('.pv-host');
+      host.innerHTML = cardsViewHtml(st.pub, st.priv.hand, self.cardsTab);
+      host.querySelectorAll('[data-tab]').forEach((b) => (b.onclick = () => { self.cardsTab = b.dataset.tab; sfx.play('tap'); o.render(); }));
+    };
+    o.el.querySelector('#pv-close').onclick = () => this.closeCards();
+    o.render();
+    this.cardsOverlay = o;
+  }
+
+  closeCards() {
+    if (this.cardsOverlay) this.cardsOverlay.close();
+    this.cardsOverlay = null;
   }
 
   closeHistory() {
@@ -138,11 +167,12 @@ export class MCView {
 
     this.root.innerHTML = `
       <div class="screen mc-screen">
-        ${topbarHtml({ title: 'Misión Cumplida', sub: diff, code: state.code })}
+        ${topbarHtml({ title: 'Misión Cumplida', sub: diff + (pub.missionMode === 'intern' ? ' · Pasante' : ' · Líder'), code: state.code })}
         <div class="stats">
           <div class="progress" title="Misiones cumplidas"><i style="width:${pct}%"></i></div>
           <button class="chipbox hist-btn" id="hist-btn" title="Ver misiones cumplidas">📜 ${pub.done}/${pub.total}</button>
-          <span class="chipbox ${pub.deckCount <= 8 ? 'low' : ''}" ${pub.deckCount <= 8 ? 'style="background:#ffe1e4"' : ''}>🂠 Mazo ${pub.deckCount}</span>
+          <button class="chipbox hist-btn" id="cards-btn" title="Ver las cartas de cada montón y las que quedan">🔍 Cartas</button>
+          <span class="chipbox ${pub.deckCount <= 8 ? 'low' : ''}" >🂠 Mazo ${pub.deckCount}</span>
         </div>
         ${playersHtml(pub, me)}
         <div class="mc-board">
@@ -185,6 +215,7 @@ export class MCView {
       confetti(Math.min(36 + doneNow.length * 14, 90));
       toast(doneNow.length > 1 ? `¡${doneNow.length} misiones cumplidas a la vez!` : '¡Misión cumplida!', 'good');
     }
+    if (this.cardsOverlay) this.cardsOverlay.render();
     if (this.histOverlay) {
       const body = this.histOverlay.el.querySelector('.hist-body');
       const cnt = this.histOverlay.el.querySelector('#hist-count');
@@ -210,6 +241,8 @@ export class MCView {
     if (cancel) cancel.onclick = () => { this.sel = null; this.refresh(); };
     const hb = $('#hist-btn');
     if (hb) hb.onclick = () => this.openHistory();
+    const cb = $('#cards-btn');
+    if (cb) cb.onclick = () => this.openCards();
 
     this.root.querySelectorAll('.pile').forEach((el) => (el.onclick = (e) => {
       if (e.target.closest('[data-ping-pile]')) return;
@@ -313,7 +346,8 @@ export class MCView {
   }
 
   showEnd() {
-    const { pub } = this.state;
+    const state0 = this.state;
+    const { pub } = state0;
     if (!pub || pub.status === 'playing') return;
     const win = pub.status === 'won';
     const nameOf = nameOfFactory(pub);
@@ -323,11 +357,16 @@ export class MCView {
       : info.reason === 'deck'
         ? `Se acabó el mazo con ${pub.done} de ${pub.total} misiones cumplidas.`
         : `${esc(nameOf(info.pid))} no tenía ninguna carta que pudiera jugar. Llevaban ${pub.done} de ${pub.total} misiones.`;
+    let streakLine = '';
+    if (state0.kind === 'local' && pub.players.length === 1) {
+      const r = recordResult(pub.difficulty, win);
+      if (r) streakLine = `<p class="streak-end">${streakHtml(pub.difficulty)}${r.record && r.cur > 1 ? ' <b class="newrec">¡Nuevo récord!</b>' : ''}</p>`;
+    }
     if (win) { sfx.play('win'); confetti(120); haptic([40, 60, 40, 60, 120]); } else { sfx.play('lose'); haptic(200); }
     this.endOverlay = overlay(`<div class="modal endcard ${win ? 'win' : 'lose'}">
       ${mascot({ mood: win ? 'happy' : 'sad' })}
       <h2>${win ? '¡Bien hecho!' : 'Misión fallida'}</h2>
-      <p>${reason}</p>
+      <p>${reason}</p>${streakLine}
       <div class="actions">${endActionsHtml(this.state)}</div></div>`);
     this.endOverlay.el.querySelectorAll('[data-end]').forEach((b) => (b.onclick = () => {
       if (b.dataset.end === 'leave') this.ctx.leave();
@@ -338,6 +377,7 @@ export class MCView {
   destroy() {
     if (this.endOverlay) this.endOverlay.close();
     this.closeHistory();
+    this.closeCards();
     clearTimeout(this.busyTimer);
   }
 }

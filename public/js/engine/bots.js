@@ -12,13 +12,14 @@ export function chooseMC(state, pid, rng = defaultRng) {
   if (!moves.length) return null;
   const hand = state.hands[pid];
   let best = null;
+  const strict = state.missionMode !== 'intern';
   let bestScore = -Infinity;
   for (const mv of moves) {
     const card = hand.find((c) => c.id === mv.cardId);
     const tops = state.piles.map((p, i) => (i === mv.pile ? card : topOf(p)));
     let completed = 0;
     for (const mid of state.missions) {
-      if (mid != null && evalMission(MISSION_BY_ID[mid], tops)) completed++;
+      if (mid != null && evalMission(MISSION_BY_ID[mid], tops, strict)) completed++;
     }
     // Más variedad en la mesa = más jugadas posibles para el siguiente.
     const variety = new Set(tops.map((t) => t.c)).size + new Set(tops.map((t) => t.n)).size;
@@ -30,7 +31,7 @@ export function chooseMC(state, pid, rng = defaultRng) {
         for (let i = 0; i < tops.length; i++) {
           if (other.c !== tops[i].c && other.n !== tops[i].n) continue;
           const next = tops.map((t, j) => (j === i ? other : t));
-          if (state.missions.some((mid) => mid != null && evalMission(MISSION_BY_ID[mid], next))) setups++;
+          if (state.missions.some((mid) => mid != null && evalMission(MISSION_BY_ID[mid], next, strict))) setups++;
         }
       }
     }

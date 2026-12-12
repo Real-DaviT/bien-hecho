@@ -163,3 +163,12 @@ abierta y reparte los cambios casi al instante. El juego usa Firestore por defec
 5. Sube el cambio a GitHub. Para volver a Firestore, borra esa línea.
 
 Para medir: menú ☰ → **📶 Medir conexión** (ida y vuelta al servidor en milisegundos). Comparen con y sin turbo.
+
+
+## Novedades (versión 3)
+
+- **Misiones de líder / de pasante** (Misión Cumplida): se elige al empezar en solitario o en la sala (por defecto, líder). Solo cambia las misiones de color "dos cartas adyacentes / no adyacentes / alternas de color". La lógica está en `public/js/data/missions.js` (`evalMission(m, tops, strict)`); `strict = true` es líder.
+- **🔍 Cartas**: botón en la mesa que muestra el contenido de cada montón y las cartas que aún no se ven. Archivo: `public/js/ui/pileview.js`.
+- **Rachas** (solo solitario, una por dificultad): se guardan en el navegador de cada dispositivo (`public/js/ui/streaks.js`).
+- **Modo oscuro**: automático según tu dispositivo, o manual con el botón de tema (inicio y menú ☰). Los colores están como variables al inicio de `public/css/styles.css`.
+- **Instalar como app**: `manifest.webmanifest`, carpeta `icons/` y `sw.js`. En Android/Chrome aparece "Instalar como app"; en iPhone: Compartir → Añadir a pantalla de inicio.

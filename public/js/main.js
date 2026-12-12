@@ -12,12 +12,17 @@ import { LobbyView } from './ui/lobby.js';
 import { MCView } from './ui/mc.js';
 import { MSView } from './ui/ms.js';
 import { sfx } from './ui/sfx.js';
+import { canInstall, initInstall, install } from './ui/install.js';
+import { cycleTheme, initTheme, themeLabel } from './ui/theme.js';
 
 const app = document.getElementById('app');
 const params = new URLSearchParams(location.search);
 const DEMO = params.has('demo'); // modo de prueba: salas en memoria, sin Firebase (solo una pestaña)
 
 const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { /* sin almacenamiento */ } return null; };
+
+initTheme();
+initInstall();
 
 // ---------- cielo ----------
 (function sky() {
@@ -229,6 +234,8 @@ function openMenu() {
     <div class="menu-list">
       <button class="btn blue" data-m="rules">📖 Reglas</button>
       <button class="btn navy" data-m="sound">${sfx.muted ? '🔇 Sonido: apagado' : '🔊 Sonido: encendido'}</button>
+      <button class="btn navy" data-m="theme">${themeLabel()}</button>
+      ${canInstall() ? '<button class="btn navy" data-m="install">📲 Instalar como app</button>' : ''}
       ${online ? `<button class="btn navy" data-m="ping">📶 Medir conexión</button>` : ''}
       ${online ? `<button class="btn navy" data-m="chat">${chatOn ? '💬 Ocultar comunicación' : '💬 Activar comunicación (tecla C)'}</button><button class="btn navy" data-m="code">🔗 Copiar código de sala</button>` : ''}
       <button class="btn red" data-m="leave">🚪 Salir de la partida</button>
@@ -244,7 +251,9 @@ function openMenu() {
       });
       return;
     }
+    if (m === 'theme') { cycleTheme(); b.textContent = themeLabel(); return; }
     o.close();
+    if (m === 'install') return doInstall();
     if (m === 'rules') openRules(st.room.game);
     if (m === 'sound') { sfx.toggle(); toast(sfx.muted ? 'Sonido apagado' : 'Sonido encendido'); }
     if (m === 'chat') { chat.setEnabled(!chat.enabled); if (chat.enabled) chat.toggle(true); }
@@ -252,6 +261,14 @@ function openMenu() {
     if (m === 'leave') leaveGame();
   }));
 }
+
+export async function doInstall() {
+  const r = await install();
+  if (r === 'ios') toast('En iPhone: botón Compartir → «Añadir a pantalla de inicio»');
+  else if (r === 'accepted') toast('¡Instalada!', 'good');
+  else if (r === 'unavailable') toast('Tu navegador no ofrece instalar. Prueba con Chrome o Safari.');
+}
+window.__install = doInstall;
 
 function leaveGame() {
   if (!session) return showHome();

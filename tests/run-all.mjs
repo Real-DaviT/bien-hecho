@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 
 const dir = dirname(fileURLToPath(import.meta.url));
 let failed = 0;
-for (const [file, env] of [['engine.test.mjs', {}], ['online.test.mjs', {}], ['online.test.mjs', { STORE: 'rtdb' }]]) {
+for (const [file, env] of [['engine.test.mjs', {}], ['online.test.mjs', {}], ['online.test.mjs', { STORE: 'rtdb' }], ['streaks.test.mjs', {}]]) {
   console.log(`\n=== ${file} ${env.STORE ? '(' + env.STORE + ')' : ''} ===`);
   const r = spawnSync(process.execPath, [join(dir, file)], { stdio: 'inherit', env: { ...process.env, ...env } });
   if (r.status !== 0) failed++;
